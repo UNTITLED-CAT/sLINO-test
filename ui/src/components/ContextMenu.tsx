@@ -7,7 +7,7 @@ import { Portal } from "solid-js/web";
 import { openUrl } from "../core/tauri";
 import {
   channelInfo, channelName, core, currentChannel, currentProfile, findMessage, insertText, isBanned, moveChannel, openChannel,
-  removeChannel, popout, setOwnPin, replyCount, replyTo, setUi, threadRoot, toast, toggleBan, ui, updateChannel,
+  removeChannel, popout, setOwnPin, replyCount, replyTo, setUi, threadRoot, toast, toggleBan, ui, updateChannel, modAction, rejoin,
 } from "../state";
 
 type Item = { label: string; key?: string; run: () => void; danger?: boolean; check?: boolean } | "sep";
@@ -71,13 +71,12 @@ export function ContextMenu() {
         { label: "Копировать ссылку", run: () => copy(link.url, "ссылка") },
       ] : []),
       { label: "Копировать ID сообщения", run: () => copy(msg.id, "ID") },
-      { label: "Искать сообщения пользователя", run: () => { toast("Поиск: from:" + msg.author.login); close(); } },
     ];
     if (mod && !msg.flags.from_self) {
       const login = msg.author.login;
       list.push("sep",
-        { label: "Удалить сообщение", danger: true, run: () => { core.call("mod.action", { channel: msg.channel, login, action: { kind: "delete", message_id: msg.id } }); toast("Сообщение удалено"); close(); } },
-        { label: "Таймаут 10m", danger: true, run: () => { core.call("mod.action", { channel: msg.channel, login, action: { kind: "timeout", seconds: 600 } }); toast("Таймаут 10m"); close(); } },
+        { label: "Удалить сообщение", danger: true, run: () => { modAction(msg.channel, login, { kind: "delete", message_id: msg.id }, "Сообщение удалено"); close(); } },
+        { label: "Таймаут 10 мин", danger: true, run: () => { modAction(msg.channel, login, { kind: "timeout", seconds: 600 }, `${login}: таймаут 10 мин`); close(); } },
         { label: isBanned(login) ? "Разбан" : "Бан", danger: !isBanned(login), run: () => { toggleBan(login); close(); } });
     }
     return list;
@@ -103,7 +102,7 @@ export function ContextMenu() {
       ...(i < list.length - 1 ? [{ label: "В конец списка", run: () => { moveChannel(login, list.length); close(); } }] : []),
       { label: "Открыть на Twitch", run: () => { openUrl("https://twitch.tv/" + login); close(); } },
       { label: "Копировать ссылку", run: () => copy("https://twitch.tv/" + login, "ссылка") },
-      { label: "Переподключиться", run: () => { core.call("irc.rejoin", { channel: login }); toast("Переподключение к " + channelName(login)); close(); } },
+      { label: "Переподключиться", run: () => { rejoin(login); close(); } },
       "sep",
       { label: "Убрать из профиля", key: "Del", danger: true, run: () => { removeChannel(login); close(); } },
     ];

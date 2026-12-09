@@ -356,7 +356,7 @@ body.no-select, body.no-select * { user-select: none !important; cursor: grabbin
 .pad { padding: 8px; }
 
 /* ---------- раунд 6: управление списком каналов ---------- */
-.channels-panel { width: 290px; max-height: calc(100% - 140px); display: flex; flex-direction: column; }
+.channels-panel { width: 290px; max-width: calc(100vw - 64px); max-height: calc(100% - 140px); display: flex; flex-direction: column; }
 .ch-search { position: relative; display: flex; align-items: center; margin: 0 0 6px; }
 .ch-search input { flex: 1; min-width: 0; height: 34px; padding: 0 30px 0 12px; border-radius: 10px; border: 1px solid #ffffff14; background: #0000002e; color: var(--text); font: inherit; font-size: 13px; outline: 0; }
 .ch-search input:focus { border-color: #5b9dff80; }
@@ -467,7 +467,7 @@ body.no-select, body.no-select * { user-select: none !important; cursor: grabbin
 .pill.accent-soft { background: #5b9dff26; color: #9fc3ff; align-self: flex-start; }
 .pill.ghost { background: none; color: var(--muted); font-weight: 500; }
 .pill:disabled { opacity: .45; cursor: default; }
-.set-table-wrap { display: flex; flex-direction: column; gap: 8px; }
+.set-table-wrap { display: flex; flex-direction: column; gap: 8px; overflow-x: auto; }
 .set-table { width: 100%; border-collapse: collapse; }
 .set-table th { text-align: left; font-size: 11px; font-weight: 500; color: var(--muted); padding: 0 6px 6px; white-space: nowrap; }
 .set-table td { padding: 5px 6px; border-top: 1px solid #ffffff0b; vertical-align: middle; }
@@ -537,3 +537,10 @@ body.app .popup-title { cursor: default; user-select: none; }
 /* полоса стрима: одна строка с многоточием, без переноса «● В / эфире» */
 .pin-lines b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pin-lines b .pin-sub { display: inline; overflow: visible; }
+
+/* пустая лента */
+.feed-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 48px 24px; text-align: center; color: var(--muted, #8a8a93); }
+.feed-empty b { color: inherit; font-size: 15px; opacity: .9; }
+.feed-empty span { font-size: 13px; max-width: 280px; }
+.feed-empty .row-gap { display: flex; gap: 8px; margin-top: 8px; }
+.menu-row input[type="color"] { width: 26px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; }

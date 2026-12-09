@@ -346,6 +346,11 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
                 })
                 .unwrap_or_default()
             };
+            // подписка по бейджу subscriber/<версия>: 0–999 — T1, 2000+ — T2, 3000+ — T3; число — ступень месяцев бейджа
+            let sub = last.and_then(|m| m.badges.iter().find(|b| b.name == "subscriber" || b.name == "founder")).map(|b| {
+                let v: u32 = b.version.parse().unwrap_or(0);
+                ((v % 1000).max(1), (v / 1000).clamp(1, 3))
+            });
             Ok(json!({
                 "login": login,
                 "display_name": helix.as_ref().map(|u| u.display_name.clone()).or_else(|| last.map(|m| m.author.display_name.clone())).unwrap_or_else(|| login.clone()),
@@ -354,8 +359,8 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
                 "color": last.and_then(|m| m.author.color.clone()),
                 "created_at": helix.as_ref().and_then(|u| u.created_at).unwrap_or(0),
                 "followed_at": helix.as_ref().and_then(|u| u.followed_at),
-                "sub_months": null,
-                "sub_tier": null,
+                "sub_months": sub.map(|s| s.0),
+                "sub_tier": sub.map(|s| s.1),
                 "badges": titles,
                 "mod_log": [],
                 "banned": false,

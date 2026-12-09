@@ -1,7 +1,8 @@
 // Отдельные окна (в sLINO это будут отдельные окна Tauri): карточка пользователя и тред.
 import { createEffect, createResource, createSignal, For, type JSX, Show } from "solid-js";
-import { allMessages, core, currentChannel, currentProfile, isBanned, sendText, setBans, setUi, threadOf, toast, toggleBan, ui } from "../state";
+import { allMessages, core, currentChannel, currentProfile, isBanned, sendText, setBans, setUi, threadOf, toast, toggleBan, ui, modAction, setProfileField, appSettings, setAppSettings } from "../state";
 import type { ModAction } from "../types/needed";
+import { reconcile } from "solid-js/store";
 import { Icon } from "./Icon";
 import { Message, readable } from "./Message";
 
@@ -44,9 +45,28 @@ export function UserCard() {
   const name = () => info()?.display_name ?? login();
   const color = () => readable(currentProfile().user_colors[login()] ?? info()?.color ?? null);
   const [gear, setGear] = createSignal(false);
-  const [note, setNote] = createSignal("");
+  const savedNote = () => appSettings.v?.user_notes?.[login()] ?? "";
+  const saveNote = async (text: string) => {
+    text = text.trim();
+    if (text === savedNote()) return;
+    const notes = { ...(appSettings.v?.user_notes ?? {}) };
+    if (text) notes[login()] = text; else delete notes[login()];
+    const r = await core.call("settings.set", { key: "user_notes", value: JSON.stringify(notes) });
+    if ("Err" in r) toast(r.Err); else { setAppSettings("v", reconcile(r.Ok as never)); toast("Заметка сохранена"); }
+  };
   const copyName = () => { navigator.clipboard?.writeText(login()).catch(() => {}); toast("Скопировано: " + login()); };
-  const mod = (action: ModAction, label: string) => { core.call("mod.action", { channel: ui.channel, login: login(), action }); toast(label); };
+  const mod = (action: ModAction, label: string) => modAction(ui.channel, login(), action, `${login()}: ${label.toLowerCase()}`);
+  const ignored = () => currentProfile().ignored_users.includes(login());
+  const toggleIgnore = async () => {
+    const list = ignored() ? currentProfile().ignored_users.filter((u) => u !== login()) : [...currentProfile().ignored_users, login()];
+    if (await setProfileField("ignored_users", list)) toast(ignored() ? `${login()} в игноре` : `${login()} больше не в игноре`);
+    setGear(false);
+  };
+  const setColor = async (c: string | null) => {
+    const map = { ...currentProfile().user_colors };
+    if (c) map[login()] = c; else delete map[login()];
+    await setProfileField("user_colors", map);
+  };
 
   return (
     <PopupWindow
@@ -57,11 +77,16 @@ export function UserCard() {
     >
       <Show when={gear()}>
         <div class="uc-gear glass-strong">
-          <For each={["Свой ник…", "Свой цвет…", "Подсвечивать сообщения", "Игнорировать", "Копировать ID"]}>
-            {(t) => <button class="menu-row" onClick={() => { toast(t); setGear(false); }}><span>{t}</span></button>}
-          </For>
+          <label class="menu-row">
+            <span>Свой цвет ника</span>
+            <input type="color" value={currentProfile().user_colors[login()] ?? info()?.color ?? "#ffffff"} onChange={(e) => setColor(e.currentTarget.value)} />
+          </label>
+          <Show when={currentProfile().user_colors[login()]}>
+            <button class="menu-row" onClick={() => { setColor(null); setGear(false); }}><span>Вернуть цвет Twitch</span></button>
+          </Show>
+          <button class="menu-row" onClick={() => { navigator.clipboard?.writeText(info()?.user_id ?? "").catch(() => {}); toast("Скопировано: ID"); setGear(false); }}><span>Копировать ID</span></button>
           <div class="panel-sep" />
-          <button class="menu-row danger" onClick={() => { toast("Заблокирован"); setGear(false); }}><span>Заблокировать</span></button>
+          <button class="menu-row danger" onClick={toggleIgnore}><span>{ignored() ? "Не игнорировать" : "Игнорировать"}</span></button>
         </div>
       </Show>
       <div class="uc-head">
@@ -78,7 +103,7 @@ export function UserCard() {
       <div class="uc-grid">
         <span>Создан</span><b>{fmtDate(info()?.created_at ?? null)}</b>
         <span>Фолловит</span><b>{info()?.followed_at ? fmtDate(info()!.followed_at) : "нет"}</b>
-        <span>Подписка</span><b>{info()?.sub_months ? `${info()!.sub_months} мес. · T${info()!.sub_tier}` : "нет"}</b>
+        <span>Подписка</span><b>{info()?.sub_months ? `от ${info()!.sub_months} мес. · T${info()!.sub_tier}` : "не видно"}</b>
         <span>Сообщений</span><b>{msgs().length} за сессию</b>
       </div>
       {/* модерация видна только если мой аккаунт модератор в этом канале */}
@@ -98,7 +123,7 @@ export function UserCard() {
           <div class="uc-log muted">{info()!.mod_log.map((l) => `${l.action} · ${l.by}`).join("; ")}</div>
         </Show>
       </Show>
-      <input class="uc-note-input" value={note()} onInput={(e) => setNote(e.currentTarget.value)} placeholder="Заметка (общая для всех профилей)" />
+      <input class="uc-note-input" value={savedNote()} onChange={(e) => saveNote(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} placeholder="Заметка (общая для всех профилей)" />
       <div class="panel-title">Сообщения в канале</div>
       <div class="uc-msgs">
         <For each={msgs()} fallback={<div class="muted small pad">Пока ничего</div>}>

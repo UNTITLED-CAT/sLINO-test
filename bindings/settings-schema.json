@@ -117,6 +117,34 @@
       ]
     },
     {
+      "id": "user_notes",
+      "title": "Заметки о пользователях",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "user_notes",
+          "label": "Заметки",
+          "hint": "Общие для всех профилей. Пишутся и в карточке пользователя.",
+          "kind": {
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Логин",
+            "value": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "value_label": "Заметка"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
       "id": "console",
       "title": "Консоль (slino.exe)",
       "scope": "app",

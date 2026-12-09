@@ -37,6 +37,17 @@ pub fn schema() -> SettingsSchema {
                 ],
             ),
             Section::new(
+                "user_notes",
+                "Заметки о пользователях",
+                Scope::App,
+                vec![Field::new(
+                    "user_notes",
+                    "Заметки",
+                    K::Map { key: Box::new(K::text()), key_label: "Логин".into(), value: Box::new(K::text()), value_label: "Заметка".into() },
+                )
+                .hint("Общие для всех профилей. Пишутся и в карточке пользователя.")],
+            ),
+            Section::new(
                 "console",
                 "Консоль (slino.exe)",
                 Scope::App,

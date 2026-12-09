@@ -48,4 +48,8 @@ history_on_join: boolean,
 /**
  * Сколько недавних сообщений подгружать.
  */
-history_limit: number, };
+history_limit: number, 
+/**
+ * Заметки о пользователях: login → текст. Общие для всех профилей.
+ */
+user_notes: { [key in string]: string }, };

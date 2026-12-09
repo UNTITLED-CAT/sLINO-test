@@ -39,6 +39,8 @@ pub struct Settings {
     /// Сколько недавних сообщений подгружать.
     #[ts(type = "number")]
     pub history_limit: usize,
+    /// Заметки о пользователях: login → текст. Общие для всех профилей.
+    pub user_notes: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             badges: true,
             history_on_join: true,
             history_limit: 200,
+            user_notes: Default::default(),
         }
     }
 }

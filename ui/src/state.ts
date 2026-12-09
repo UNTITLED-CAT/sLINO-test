@@ -7,7 +7,7 @@ import type { Profile } from "./types/Profile";
 import type { Account } from "./types/Account";
 import type { Settings } from "./types/Settings";
 import type { ReplyTo } from "./types/ReplyTo";
-import type { ChannelInfo, ChannelPatch, EmoteSet, NotifyEvent, PinnedMessage, Signal, WatchRule } from "./types/needed";
+import type { ChannelInfo, ChannelPatch, EmoteSet, ModAction, NotifyEvent, PinnedMessage, Signal, WatchRule } from "./types/needed";
 import type { BadgeImage, CoreBridge } from "./core/bridge";
 import { demoLive, demoSimulate, mockCore } from "./core/mock";
 import { isApp, tauriCore, view } from "./core/tauri";
@@ -168,7 +168,8 @@ export function toast(text: string, action?: { label: string; run: () => void })
 /** Что показывает индикатор: ▷ важнее □, □ важнее ○. */
 export const signal = (): Signal =>
   events.some((e) => !e.seen && e.signal === "ping") ? "ping" : events.some((e) => !e.seen) ? "activity" : "none";
-export const pending = () => events.filter((e) => !e.seen);
+/** Непрочитанные уведомления каналов текущего профиля (события других профилей не горят). */
+export const pending = () => events.filter((e) => !e.seen && currentProfile().channels.includes(e.channel));
 export const channelSignal = (login: string): Signal => {
   const own = events.filter((e) => !e.seen && e.channel === login);
   return own.some((e) => e.signal === "ping") ? "ping" : own.length ? "activity" : "none";
@@ -337,11 +338,22 @@ export const channelName = (login: string) => channelInfo(login)?.alias || chann
 // ---------- модерация ----------
 export const isBanned = (login: string, ch = ui.channel) => !!bans[ch + "/" + login];
 /** Одна кнопка Бан/Разбан: действие зависит от того, забанен ли человек сейчас. */
-export function toggleBan(login: string, ch = ui.channel) {
+/** Поменять поле текущего профиля (то же, что делает страница настроек). */
+export async function setProfileField(key: string, value: unknown): Promise<boolean> {
+  const r = await core.call("profiles.set", { key, value: JSON.stringify(value) });
+  if ("Err" in r) { toast(r.Err); return false; }
+  setProfiles(ui.profile, reconcile(r.Ok as never));
+  return true;
+}
+
+/** Действие модерации: тост об успехе только после ответа Twitch, иначе — текст ошибки. */
+export async function modAction(ch: string, login: string, action: ModAction, done: string): Promise<boolean> {
+  try { await core.call("mod.action", { channel: ch, login, action }); toast(done); return true; }
+  catch (e) { toast("Не вышло: " + String(e)); return false; }
+}
+export async function toggleBan(login: string, ch = ui.channel) {
   const banned = isBanned(login, ch);
-  core.call("mod.action", { channel: ch, login, action: banned ? { kind: "unban" } : { kind: "ban" } });
-  setBans(ch + "/" + login, !banned);
-  toast(banned ? `${login} разбанен` : `${login} забанен`);
+  if (await modAction(ch, login, banned ? { kind: "unban" } : { kind: "ban" }, banned ? `${login} разбанен` : `${login} забанен`)) setBans(ch + "/" + login, !banned);
 }
 
 // ---------- отправка ----------

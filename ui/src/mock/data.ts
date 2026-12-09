@@ -19,7 +19,7 @@ export const SELF_LOGIN = "bobrito";
 export const settings: Settings = {
   timestamps: true, timestamp_format: "%H:%M", colors: true, colorize_nicknames: true, links: true,
   max_messages: 500, max_highlight_colors: 3, highlight_self: true, self_highlight_color: "#ff4d6d", badges: true,
-  history_on_join: true, history_limit: 200,
+  history_on_join: true, history_limit: 200, user_notes: {},
 };
 
 export const profiles: Profile[] = [

@@ -5,7 +5,7 @@ import type { ChatMessage } from "../types/ChatMessage";
 import type { ChannelInfo, ChannelSearchHit } from "../types/needed";
 import {
   addChannel, channelName, channels, channelSignal, core, currentChannel, currentProfile, emoteSets, feeds, moveChannel, parseLogin, pins, profiles,
-  removeChannel, updateChannel, openSettings, clearFeed, rejoin, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
+  removeChannel, updateChannel, openSettings, clearFeed, rejoin, appSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
 } from "../state";
 import { Icon, SignalIcon } from "./Icon";
 import { Message, readable } from "./Message";
@@ -85,8 +85,8 @@ function Header() {
       <button class="channel-select sk-red" classList={{ open: ui.overlay === "channels" }} onClick={() => toggleOverlay("channels")}>
         <span class="live-dot" classList={{ on: ch().live }} />
         <span class="ch-text">
-          <b>{channelName(ch().login)}</b>
-          <small>{ch().live ? `в эфире · ${ch().viewers} зрителей` : "не в эфире"} · {currentProfile().name}{isAnon() ? " · 👁 аноним" : ""}</small>
+          <b>{ui.channel ? channelName(ch().login) : "Нет каналов"}</b>
+          <small>{ui.channel ? (ch().live ? `в эфире · ${ch().viewers} зрителей · ` : "не в эфире · ") : ""}{currentProfile().name}{!currentProfile().account ? " · без аккаунта" : isAnon() ? " · 👁 аноним" : ""}</small>
         </span>
         <span class="chev"><Icon name="chevron" /></span>
       </button>
@@ -132,7 +132,7 @@ function Pin() {
           <div class="pin-lines">
             <Show when={pin()} fallback={
               <>
-                <b>{ch().live ? "● В эфире" : "Не в эфире"}<span class="pin-sub"> · {streamLine()}</span></b>
+                <b>{ch().live ? "● В эфире" : "Не в эфире"}<Show when={streamLine()}><span class="pin-sub"> · {streamLine()}</span></Show></b>
                 <span>{ch().title ?? "Нет данных о стриме"}</span>
               </>
             }>
@@ -165,7 +165,7 @@ function Pin() {
             <div class="stream-main">
               <b>{ch().title ?? "Без названия"}</b>
               <span class="muted">
-                {ch().live ? `${ch().category} · ${ch().viewers} зрителей · в эфире ${uptime(ch().started_at)}` : `не в эфире · ${ch().category ?? ""}`}
+                {ch().live ? `${ch().category} · ${ch().viewers} зрителей · в эфире ${uptime(ch().started_at)}` : (ch().category ? `не в эфире · ${ch().category}` : "не в эфире")}
               </span>
             </div>
           </div>
@@ -301,6 +301,8 @@ function Feed() {
     const added = Math.max(0, len - prevLen);
     prevLen = len;
     queueMicrotask(() => {
+      // лента ещё не заполнила окно — прокручивать некуда, паузы нет
+      if (el.scrollHeight <= el.clientHeight + 24) setAtBottom(true);
       if (paused() || ui.focus) setNewCount((n) => n + added);
       else el.scrollTop = el.scrollHeight; // мгновенно: плавная прокрутка не успевает за быстрым чатом и «застревает» на паузе
       measure();
@@ -398,6 +400,22 @@ function Feed() {
         onMouseLeave={() => { setHover(false); if (atBottom()) toBottom(); }}
         onScroll={() => { remember(); measure(); }} classList={{ "with-pin": !!pins[ui.channel] && !ui.pinHidden }} onClick={() => setUi("overlay", "none")}>
         <div class="feed-inner">
+          <Show when={!ui.channel}>
+            <div class="feed-empty">
+              <b>В профиле «{currentProfile().name}» нет каналов</b>
+              <span>Добавьте канал: поиск по названию или логин Twitch.</span>
+              <div class="row-gap">
+                <button class="pill accent" onClick={(e) => { e.stopPropagation(); toggleOverlay("channels"); }}>Добавить канал</button>
+                <button class="pill" onClick={(e) => { e.stopPropagation(); openSettings(); }}>⚙ Настройки</button>
+              </div>
+            </div>
+          </Show>
+          <Show when={ui.channel && items().length === 0}>
+            <div class="feed-empty">
+              <b>Пока тихо</b>
+              <span>Новые сообщения в {channelName(ui.channel)} появятся здесь.{appSettings.v?.history_on_join === false ? " Подгрузка недавних сообщений выключена в настройках." : ""}</span>
+            </div>
+          </Show>
           <For each={items()}>
             {(it, i) => {
               const m = msg(it);
@@ -522,7 +540,7 @@ function Composer() {
           ref={input}
           title="«:» эмоуты, «/» команды, «@» ники, Tab — дополнить слово, ↑ — прошлые сообщения"
           rows={1}
-          placeholder={effectiveAccount() ? `Сообщение в ${channelName(ui.channel)}` : "Анонимно: только чтение"}
+          placeholder={effectiveAccount() ? `Сообщение в ${channelName(ui.channel)}` : currentProfile().account ? "Анонимно: только чтение" : "Без аккаунта: только чтение (⚙ → Аккаунты)"}
           disabled={!effectiveAccount()}
           value={ui.draft}
           onInput={(e) => { setUi("draft", e.currentTarget.value.replace(/\n/g, " ")); histPos = -1; refresh(); }}
@@ -821,7 +839,7 @@ export function ChatWindow() {
       </Show>
       <div class="win" classList={{ minimized: ui.win === "minimized", closed: ui.win === "closed" }}>
         <Feed />
-        <Pin />
+        <Show when={ui.channel}><Pin /></Show>
         <Header />
         <Composer />
         <ChannelsPanel />
