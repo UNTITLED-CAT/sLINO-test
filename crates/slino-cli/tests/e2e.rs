@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
+const HELIX: &str = "http://127.0.0.1:9";
 use mod_emotes::{Bttv, EmotesModule, Ffz, SevenTv};
 use mod_twitch_irc::TwitchIrcModule;
 use mod_user::store::MemoryStore;
@@ -143,7 +144,8 @@ async fn cli_end_to_end() {
             Arc::new(SevenTv { api: "http://127.0.0.1:9".into() }),
             Arc::new(Bttv { api: bttv_url }),
             Arc::new(Ffz { api: "http://127.0.0.1:9".into() }),
-        ]),
+        ])
+        .helix(HELIX),
     };
     let rt = slino_cli::build_with(&dir, deps, Some(bridge)).unwrap();
 

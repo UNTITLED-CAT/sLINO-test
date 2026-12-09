@@ -5,6 +5,7 @@
 //! Новый провайдер = реализация [`Provider`] + строка в [`EmotesModule::standard`]. Шапку модуля
 //! трогать не нужно: связи у всех провайдеров одни и те же.
 
+pub mod badges;
 pub mod bttv;
 pub mod ffz;
 pub mod seventv;
@@ -12,23 +13,24 @@ pub mod seventv;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use core_api::emotes::{EmoteMap, EmoteScope, EmoteSetLoaded};
+use core_api::emotes::{BadgeMap, BadgeSetLoaded, EmoteMap, EmoteScope, EmoteSetLoaded};
 use core_api::{BoxFuture, Ctx, Manifest, Module};
 
 core_api::module! {
     static MANIFEST = {
         name: "emotes",
-        depends_on: [],
-        emits: ["emotes.set"],
-        listens: ["irc.room"],
+        depends_on: ["user"],
+        emits: ["emotes.set", "badges.set"],
+        listens: ["irc.room", "accounts.changed"],
         serves: [],
-        calls: [],
-        reads: [],
+        calls: ["accounts.get_token"],
+        reads: ["accounts.list"],
         writes: [],
         streams: [],
     }
 }
 use mod_twitch_irc::RoomJoined;
+use mod_user::{Account, AccountsChanged, GetToken};
 
 pub use bttv::Bttv;
 pub use ffz::Ffz;
@@ -47,6 +49,8 @@ pub trait Provider: Send + Sync + 'static {
 
 pub struct EmotesModule {
     pub providers: Vec<Arc<dyn Provider>>,
+    /// Адрес Helix для бейджей Twitch.
+    pub helix: String,
 }
 
 impl EmotesModule {
@@ -55,7 +59,12 @@ impl EmotesModule {
         Self::with(vec![Arc::new(SevenTv::default()), Arc::new(Bttv::default()), Arc::new(Ffz::default())])
     }
     pub fn with(providers: Vec<Arc<dyn Provider>>) -> Self {
-        Self { providers }
+        Self { providers, helix: badges::helix() }
+    }
+    /// Другой адрес Helix (тесты).
+    pub fn helix(mut self, url: impl Into<String>) -> Self {
+        self.helix = url.into();
+        self
     }
 }
 
@@ -111,6 +120,13 @@ impl Module for EmotesModule {
             for i in 0..providers.len() {
                 load(i, EmoteScope::Global);
             }
+            // Бейджи Twitch: глобальные + канала; ждут токен, если аккаунтов ещё нет.
+            let helix = self.helix.clone();
+            let (btx, mut brx) = tokio::sync::mpsc::unbounded_channel::<(EmoteScope, Result<BadgeMap, String>)>();
+            let mut badge_rooms: Vec<String> = Vec::new();
+            let mut badge_done: HashSet<EmoteScope> = HashSet::new();
+            let mut badge_wait: HashSet<EmoteScope> = HashSet::new();
+            badge_load(&ctx, &helix, &btx, &mut badge_wait, &badge_done, std::iter::once(EmoteScope::Global)).await;
             // (провайдер, канал), уже запрошенные.
             let mut requested: HashSet<(usize, String)> = HashSet::new();
             loop {
@@ -123,6 +139,25 @@ impl Module for EmotesModule {
                                     load(i, EmoteScope::Room(r.room_id.clone()));
                                 }
                             }
+                            if !badge_rooms.contains(&r.room_id) {
+                                badge_rooms.push(r.room_id.clone());
+                            }
+                            badge_load(&ctx, &helix, &btx, &mut badge_wait, &badge_done, std::iter::once(EmoteScope::Room(r.room_id.clone()))).await;
+                        } else if env.event::<AccountsChanged>().is_some() {
+                            let all = std::iter::once(EmoteScope::Global).chain(badge_rooms.iter().cloned().map(EmoteScope::Room));
+                            badge_load(&ctx, &helix, &btx, &mut badge_wait, &badge_done, all).await;
+                        }
+                    }
+                    got = brx.recv() => {
+                        let Some((scope, res)) = got else { break };
+                        badge_wait.remove(&scope);
+                        match res {
+                            Ok(m) => {
+                                core_api::log::info!("бейджи Twitch {scope}: {}", m.len());
+                                badge_done.insert(scope.clone());
+                                ctx.emit(BadgeSetLoaded { scope, badges: Arc::new(m) });
+                            }
+                            Err(e) => core_api::log::warn!("бейджи Twitch {scope}: {e}"),
                         }
                     }
                     got = rx.recv() => {
@@ -145,5 +180,34 @@ impl Module for EmotesModule {
             }
             Ok(())
         })
+    }
+}
+
+/// Запустить загрузку бейджей для областей, которые ещё не загружены и не грузятся. Нужен токен любого аккаунта.
+async fn badge_load(
+    ctx: &Ctx,
+    helix: &str,
+    tx: &tokio::sync::mpsc::UnboundedSender<(EmoteScope, Result<BadgeMap, String>)>,
+    wait: &mut HashSet<EmoteScope>,
+    done: &HashSet<EmoteScope>,
+    scopes: impl Iterator<Item = EmoteScope>,
+) {
+    let todo: Vec<EmoteScope> = scopes.filter(|s| !done.contains(s) && !wait.contains(s)).collect();
+    if todo.is_empty() {
+        return;
+    }
+    let Some(first) = ctx.read::<Vec<Account>>("accounts.list").and_then(|l| l.first().cloned()) else { return };
+    let Ok(Some(t)) = ctx.call(GetToken(first.user_id.clone())).await else { return };
+    for scope in todo {
+        wait.insert(scope.clone());
+        let (tx, helix, cid, token) = (tx.clone(), helix.to_string(), t.account.client_id.clone(), t.token.clone());
+        tokio::spawn(async move {
+            let room = match &scope {
+                EmoteScope::Global => None,
+                EmoteScope::Room(r) => Some(r.clone()),
+            };
+            let res = badges::load(&helix, room.as_deref(), &cid, &token).await;
+            let _ = tx.send((scope, res));
+        });
     }
 }

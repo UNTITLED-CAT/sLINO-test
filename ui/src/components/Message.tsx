@@ -3,7 +3,7 @@ import type { Badge } from "../types/Badge";
 import type { ChatMessage } from "../types/ChatMessage";
 import type { Fragment } from "../types/Fragment";
 import { Icon } from "./Icon";
-import { appSettings, currentProfile, insertText, replyCount, replyTo, setUi, threadRoot, ui } from "../state";
+import { appSettings, badgeImages, currentProfile, insertText, replyCount, replyTo, setUi, threadRoot, ui } from "../state";
 
 /** Подстройка цвета ника под тёмный фон (ядро отдаёт цвет как есть). */
 export function readable(hex: string | null, fallback = "#9aa4bf"): string {
@@ -30,9 +30,15 @@ const BADGE: Record<string, [string, string, string]> = {
   subscriber: ["★", "#8205b4", "Подписчик"],
 };
 
-function BadgeView(props: { b: Badge }) {
+function BadgeView(props: { b: Badge; channel: string }) {
+  // картинка Twitch, если ядро её загрузило (Helix, нужен вход в аккаунт); иначе значок-заглушка
+  const img = () => badgeImages[props.channel]?.[props.b.name + "/" + props.b.version];
   const v = () => BADGE[props.b.name] ?? ["?", "#555", props.b.name];
-  return <span class="badge" style={{ background: v()[1] }} title={v()[2]}>{v()[0]}</span>;
+  return (
+    <Show when={img()} fallback={<span class="badge" style={{ background: v()[1] }} title={v()[2]}>{v()[0]}</span>}>
+      {(i) => <img class="badge badge-img" src={i().url} srcset={`${i().url} 1x, ${i().url_2x} 2x`} alt={i().title} title={i().title} />}
+    </Show>
+  );
 }
 
 export function Fragments(props: { fragments: Fragment[] }) {
@@ -97,7 +103,7 @@ export function Message(props: { m: ChatMessage; alt: boolean; focused: boolean;
       <Show when={!isSystem() && !(notice() && !m().text)}>
         <div class="msg">
           <Show when={appSettings.v?.timestamps !== false}><span class="ts">{hhmm(m().timestamp)}</span></Show>
-          <Show when={appSettings.v?.badges !== false}><For each={m().badges}>{(b) => <BadgeView b={b} />}</For></Show>
+          <Show when={appSettings.v?.badges !== false}><For each={m().badges}>{(b) => <BadgeView b={b} channel={m().channel} />}</For></Show>
           <span
             class="nick"
             style={{ color: color() }}

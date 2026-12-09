@@ -56,6 +56,8 @@ export type Requests = {
   "notify.pending": { args: {}; result: NotifyEvent[] };
   "notify.mark_seen": { args: { ids: string[] }; result: void };
   "notify.rules": { args: {}; result: WatchRule[] };
+  // картинки бейджей Twitch для канала: «имя/версия» → картинка (глобальные + канала)
+  "badges.list": { args: { channel: string }; result: Record<string, BadgeImage> };
 };
 
 export type Streams = {
@@ -68,8 +70,11 @@ export type Streams = {
   "channels.changed": ChannelInfo;      // эфир, зрители, ROOMSTATE, счётчики
   "pins.changed": { channel: string; pin: PinnedMessage | null };
   "notify.event": NotifyEvent;
+  "badges.changed": { channel: string | null }; // null — глобальные (перечитать все каналы)
   "irc.connection": { kind: "read" | "write"; state: "connected" | "reconnecting" | "offline"; detail: string | null; login: string | null; since: number };
 };
+
+export type BadgeImage = { title: string; url: string; url_2x: string };
 
 /** Как serde сериализует Result<T, String> из Rust. */
 export type CoreResult<T> = { Ok: T } | { Err: string };

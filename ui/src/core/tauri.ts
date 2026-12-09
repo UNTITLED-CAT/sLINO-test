@@ -32,3 +32,27 @@ export async function windowAction(a: "minimize" | "close") {
   const w = getCurrentWindow();
   return a === "minimize" ? w.minimize() : w.close();
 }
+
+// ---------- какое окно ----------
+export type View =
+  | { kind: "main" }
+  | { kind: "settings"; section: string }
+  | { kind: "user"; login: string; channel: string }
+  | { kind: "thread"; id: string; channel: string }
+  | { kind: "chat"; login: string };
+
+function parse(): View {
+  const q = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+  const g = (k: string) => q.get(k) ?? "";
+  switch (q.get("view")) {
+    case "settings": return { kind: "settings", section: g("section") || "chat" };
+    case "user": return { kind: "user", login: g("login"), channel: g("channel") };
+    case "thread": return { kind: "thread", id: g("id"), channel: g("channel") };
+    case "chat": return { kind: "chat", login: g("login") };
+    default: return { kind: "main" };
+  }
+}
+
+/** Что показывает это окно. */
+export const view: View = isApp ? parse() : { kind: "main" };
+

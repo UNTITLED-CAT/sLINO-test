@@ -26,7 +26,7 @@ async fn fake_twitch(listener: TcpListener) {
                     let reply = if let Some(nick) = line.strip_prefix("NICK ") {
                         format!(":tmi.twitch.tv 001 {nick} :Welcome")
                     } else if line == "JOIN #alpha" {
-                        "@room-id=1;user-id=11;display-name=Alice;color=#0000FF;id=a1;tmi-sent-ts=1700000000000 :alice!alice@alice.tmi.twitch.tv PRIVMSG #alpha :привет из окна".into()
+                        "@room-id=1 :tmi.twitch.tv ROOMSTATE #alpha\r\n@room-id=1;user-id=11;display-name=Alice;color=#0000FF;badges=subscriber/12;id=a1;tmi-sent-ts=1700000000000 :alice!alice@alice.tmi.twitch.tv PRIVMSG #alpha :привет из окна\r\n@room-id=1;user-id=12;display-name=Carl;id=a2;tmi-sent-ts=1700000001000 :carl!carl@carl.tmi.twitch.tv PRIVMSG #alpha :@bobr глянь".into()
                     } else {
                         continue;
                     };
@@ -35,6 +35,37 @@ async fn fake_twitch(listener: TcpListener) {
                     }
                 }
             }
+        });
+    }
+}
+
+/// Фейковый Helix: бейджи только с правильным Client-Id и токеном.
+async fn fake_helix(listener: TcpListener) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    loop {
+        let Ok((mut tcp, _)) = listener.accept().await else { return };
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 4096];
+            let n = tcp.read(&mut buf).await.unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]).to_lowercase();
+            let authed = req.contains("client-id: cid") && req.contains("authorization: bearer tok");
+            let (status, body) = if !authed {
+                ("401 Unauthorized", "{}")
+            } else if req.starts_with("get /chat/badges/global ") {
+                (
+                    "200 OK",
+                    r#"{"data":[{"set_id":"moderator","versions":[{"id":"1","title":"Moderator","image_url_1x":"https://b/mod1","image_url_2x":"https://b/mod2"}]},{"set_id":"subscriber","versions":[{"id":"12","title":"Global sub","image_url_1x":"https://b/g","image_url_2x":"https://b/g2"}]}]}"#,
+                )
+            } else if req.starts_with("get /chat/badges?broadcaster_id=1 ") {
+                (
+                    "200 OK",
+                    r#"{"data":[{"set_id":"subscriber","versions":[{"id":"12","title":"1-Year Subscriber","image_url_1x":"https://b/s12","image_url_2x":"https://b/s12x"}]}]}"#,
+                )
+            } else {
+                ("404 Not Found", "{}")
+            };
+            let resp = format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let _ = tcp.write_all(resp.as_bytes()).await;
         });
     }
 }
@@ -70,6 +101,9 @@ async fn ui_bridge_on_real_core() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(fake_twitch(listener));
+    let hl = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let helix = format!("http://{}", hl.local_addr().unwrap());
+    tokio::spawn(fake_helix(hl));
     let dir = std::env::temp_dir().join(format!("slino-ui-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -78,19 +112,21 @@ async fn ui_bridge_on_real_core() {
     let rt = Builder::new(dir.clone())
         .module(UserModule { validator: Arc::new(NoValidator), store: Some(Arc::new(MemoryStore::default())) })
         .module(TwitchIrcModule { url })
-        .module(EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]))
+        .module(
+            EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]).helix(helix),
+        )
         .module(mod_chat_pipeline::ChatPipelineModule)
         .module(ui)
         .start()
         .unwrap();
 
     let seen: Seen = Arc::default();
-    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection", "notify.event"] {
+    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection", "notify.event", "badges.changed"] {
         h.on(s, sink(&seen, s)).unwrap();
     }
     h.on("nope", sink(&seen, "nope")).unwrap();
     wait(&seen, |n, v| n == "nope" && v["error"].is_string()).await;
-    assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "notify.event"), "запасной поток не должен давать ошибку");
+    assert!(!seen.lock().unwrap().iter().any(|(n, v)| n == "badges.changed" && v.get("error").is_some()), "поток не должен давать ошибку");
 
     // Профили и настройки: обычные ответы и {Ok}|{Err}, как их ждёт макет.
     let profiles = ok(&h, "profiles.list", json!({})).await;
@@ -103,6 +139,12 @@ async fn ui_bridge_on_real_core() {
     assert!(bad["Err"].as_str().unwrap().contains("#rrggbb"), "{bad}");
     assert!(ok(&h, "settings.schema", json!({})).await["sections"].as_array().unwrap().len() > 3);
 
+    // Вход: аккаунт привязывается к профилю, бейджи Twitch грузятся его токеном.
+    let acc = ok(&h, "accounts.add_login_string", json!({ "text": "username=bobr;user_id=777;client_id=cid;oauth_token=tok" })).await;
+    assert_eq!(acc["Ok"]["login"], "bobr", "{acc}");
+    let _ = ok(&h, "profiles.set_account", json!({ "profile": active, "account": "777" })).await;
+    wait(&seen, |n, v| n == "badges.changed" && v["channel"].is_null()).await;
+
     // Канал: добавление в активный профиль → JOIN → сообщение в потоке chat и в истории.
     let info = ok(&h, "profiles.channels.add", json!({ "profile": active, "channel": "#Alpha", "index": null })).await;
     assert_eq!(info["login"], "alpha");
@@ -112,6 +154,19 @@ async fn ui_bridge_on_real_core() {
     let hist = ok(&h, "chat.history", json!({ "channel": "alpha", "limit": 10 })).await;
     assert_eq!(hist[0]["type"], "message");
     wait(&seen, |n, v| n == "irc.connection" && v["state"] == "connected").await;
+
+    // Бейджи канала важнее глобальных; уведомление ▷ на упоминание, переход к сообщению по id.
+    wait(&seen, |n, v| n == "badges.changed" && v["channel"] == "alpha").await;
+    let b = ok(&h, "badges.list", json!({ "channel": "alpha" })).await;
+    assert_eq!(b["subscriber/12"]["title"], "1-Year Subscriber", "{b}");
+    assert_eq!(b["moderator/1"]["url"], "https://b/mod1");
+    let ev = wait(&seen, |n, _| n == "notify.event").await;
+    assert_eq!((ev["signal"].as_str(), ev["message_id"].as_str(), ev["channel"].as_str()), (Some("ping"), Some("a2"), Some("alpha")));
+    assert_eq!(ok(&h, "notify.pending", json!({})).await.as_array().unwrap().len(), 1);
+    ok(&h, "notify.mark_seen", json!({ "ids": [ev["id"]] })).await;
+    assert_eq!(ok(&h, "notify.pending", json!({})).await, json!([]));
+    let card = ok(&h, "users.card", json!({ "channel": "alpha", "login": "@Alice" })).await;
+    assert_eq!((card["display_name"].as_str(), card["badges"][0].as_str()), (Some("Alice"), Some("1-Year Subscriber")));
 
     ok(&h, "profiles.channels.add", json!({ "profile": active, "channel": "beta", "index": 0 })).await;
     ok(&h, "profiles.channels.move", json!({ "profile": active, "channel": "beta", "to": 5 })).await;
@@ -128,7 +183,7 @@ async fn ui_bridge_on_real_core() {
     // Заглушки и ошибки.
     assert_eq!(ok(&h, "emotes.list", json!({ "channel": "alpha" })).await, json!([]));
     assert!(ok(&h, "pins.get", json!({ "channel": "alpha" })).await.is_null());
-    assert!(h.call("users.card", json!({})).await.unwrap_err().contains("пока нет"));
+    assert!(h.call("mod.action", json!({})).await.unwrap_err().contains("пока нет"));
     assert!(h.call("нет.такого", json!({})).await.is_err());
     assert!(h.call("chat.history", json!({ "channel": 1 })).await.unwrap_err().contains("аргументы"));
 

@@ -523,3 +523,13 @@ body.app .win-wrap { width: 100vw; height: 100vh; }
 /* стекло Windows (Mica) просвечивает сквозь полупрозрачный фон окна */
 body.app .win { border-radius: 0; box-shadow: none; background: radial-gradient(circle at 20% 10%, #1d2b3d99 0, transparent 45%), radial-gradient(circle at 90% 70%, #22203a99 0, transparent 40%), rgba(14, 22, 33, .78); }
 body.app .topbar { cursor: default; }
+/* отдельные окна приложения: встроенное окно растягивается на всё окно Tauri */
+body.view-settings .settings-win, body.view-user .popup, body.view-thread .popup {
+  position: fixed !important; inset: 0 !important; left: 0 !important; top: 0 !important; width: 100vw !important; height: 100vh !important;
+  max-width: none !important; max-height: none !important; transform: none !important; border-radius: 0 !important; margin: 0 !important; animation: none;
+  display: flex; flex-direction: column;
+}
+body.view-user .popup-body, body.view-thread .popup-body { flex: 1; min-height: 0; max-height: none !important; overflow: auto; }
+body.view-settings, body.view-user, body.view-thread { background: #151e28; }
+body.app .popup-title { cursor: default; user-select: none; }
+.badge-img { background: none; border-radius: 0; object-fit: contain; }

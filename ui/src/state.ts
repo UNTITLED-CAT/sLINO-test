@@ -8,9 +8,9 @@ import type { Account } from "./types/Account";
 import type { Settings } from "./types/Settings";
 import type { ReplyTo } from "./types/ReplyTo";
 import type { ChannelInfo, ChannelPatch, EmoteSet, NotifyEvent, PinnedMessage, Signal, WatchRule } from "./types/needed";
-import type { CoreBridge } from "./core/bridge";
+import type { BadgeImage, CoreBridge } from "./core/bridge";
 import { demoLive, demoSimulate, mockCore } from "./core/mock";
-import { isApp, tauriCore } from "./core/tauri";
+import { isApp, tauriCore, view } from "./core/tauri";
 
 /** Единственная точка подключения ядра. Для Tauri сюда встанет tauriCore. */
 export const core: CoreBridge = isApp ? tauriCore : mockCore;
@@ -65,6 +65,9 @@ export const [events, setEvents] = createStore<NotifyEvent[]>([]);
 export const [appSettings, setAppSettings] = createStore<{ v: Settings | null }>({ v: null });
 export const [accounts, setAccounts] = createStore<Account[]>([]);
 /** Кто забанен: ключ «канал/логин». Заполняется из карточки (users.card.banned) и после своих действий. */
+/** Картинки бейджей по каналам: канал → «имя/версия» → картинка. */
+export const [badgeImages, setBadgeImages] = createStore<Record<string, Record<string, BadgeImage>>>({});
+export const loadBadges = (ch: string) => core.call("badges.list", { channel: ch }).then((m) => setBadgeImages(ch, reconcile(m))).catch(() => {});
 export const [bans, setBans] = createStore<Record<string, boolean>>({});
 
 const NO_PROFILE: Profile = {
@@ -84,8 +87,8 @@ async function boot() {
   const all = [...new Set(list.flatMap((p) => p.channels))];
   setChannels(await core.call("channels.info", { channels: all }));
   setProfiles(list); // после каналов: интерфейс сразу находит информацию о каждом канале профиля
-  if (isApp) {
-    // в окне приложения начинаем с активного профиля ядра и его канала
+  if (isApp && view.kind === "main") {
+    // в главном окне приложения начинаем с активного профиля ядра и его канала
     const active = await core.call("profiles.active", {});
     const i = active ? list.findIndex((p) => p.name === active.name) : 0;
     setUi("profile", Math.max(0, i));
@@ -95,6 +98,7 @@ async function boot() {
   for (const ch of all) {
     core.call("chat.history", { channel: ch, limit: 500 }).then((items) => setFeeds(ch, items));
     core.call("pins.get", { channel: ch }).then((p) => setPins(ch, p));
+    loadBadges(ch);
   }
   setEmoteSets(await core.call("emotes.list", { channel: ui.channel }));
   setAppSettings("v", await core.call("settings.get", {}));
@@ -118,6 +122,10 @@ core.on("pins.changed", ({ channel, pin }) => setPins(channel, pin));
 core.on("settings.changed", (v) => setAppSettings("v", v));
 core.on("accounts.changed", (list) => setAccounts(list));
 core.on("profiles.changed", (p) => { const i = profiles.findIndex((x) => x.name === p.name); if (i >= 0) setProfiles(i, reconcile(p)); });
+core.on("badges.changed", ({ channel }) => {
+  if (channel) loadBadges(channel);
+  else for (const ch of new Set([...channels.map((c) => c.login), ...profiles.flatMap((p) => p.channels)])) loadBadges(ch);
+});
 core.on("notify.event", (e) => setEvents(produce((l) => { l.push(e); })));
 
 export function toggleOverlay(o: Overlay) {
@@ -255,6 +263,7 @@ export async function addChannel(login: string, open = true, index: number | nul
     list.splice(index ?? list.length, 0, login);
     setProfileChannels(list);
     core.call("pins.get", { channel: login }).then((pin) => setPins(login, pin));
+    loadBadges(login);
   }
   if (open) openChannel(login);
 }

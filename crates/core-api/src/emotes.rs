@@ -87,3 +87,24 @@ impl EmoteIndex {
         self.sets.iter().map(|(k, s, m)| (k.1.to_string(), s.to_string(), m.len())).collect()
     }
 }
+
+/// Картинка бейджа Twitch (Helix chat/badges).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BadgeImage {
+    pub title: String,
+    pub url: String,
+    pub url_2x: String,
+}
+
+/// Бейджи: ключ «имя/версия», например `subscriber/12`.
+pub type BadgeMap = HashMap<String, BadgeImage>;
+
+/// Бейджи загружены: глобальные (`Global`) или канала (`Room(room_id)`).
+#[derive(Debug, Clone)]
+pub struct BadgeSetLoaded {
+    pub scope: EmoteScope,
+    pub badges: Arc<BadgeMap>,
+}
+impl Event for BadgeSetLoaded {
+    const NAME: &'static str = "badges.set";
+}

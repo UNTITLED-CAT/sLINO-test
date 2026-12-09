@@ -51,10 +51,33 @@ function NotifyButton() {
   );
 }
 
+// Окно приложения таскается за всю шапку, включая плашку канала: сдвиг больше 5 px — перетаскивание,
+// без сдвига — обычный клик (открыть список каналов и т. п.).
+let dragFrom: { x: number; y: number } | null = null;
+let dragged = false;
+function dragStart(e: PointerEvent) {
+  if (!isApp || e.button !== 0 || (e.target as HTMLElement).closest(".icon-btn, .notify-btn")) return;
+  dragFrom = { x: e.clientX, y: e.clientY };
+  dragged = false;
+  const move = (ev: PointerEvent) => {
+    if (!dragFrom || Math.hypot(ev.clientX - dragFrom.x, ev.clientY - dragFrom.y) < 5) return;
+    dragged = true;
+    dragFrom = null;
+    stop();
+    import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().startDragging());
+  };
+  const stop = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", stop); };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop);
+}
+function dragClick(e: MouseEvent) {
+  if (dragged) { dragged = false; e.stopPropagation(); e.preventDefault(); }
+}
+
 function Header() {
   const ch = () => currentChannel();
   return (
-    <header class="topbar glass" data-tauri-drag-region>
+    <header class="topbar glass" data-tauri-drag-region onPointerDown={dragStart} ref={(el) => el.addEventListener("click", dragClick, true)}>
       <NotifyButton />
       <button class="channel-select sk-red" classList={{ open: ui.overlay === "channels" }} onClick={() => toggleOverlay("channels")}>
         <span class="live-dot" classList={{ on: ch().live }} />
@@ -792,10 +815,10 @@ export function ChatWindow() {
           )}
         </Show>
       </div>
-      <Show when={ui.userCard && ui.win === "open"}><UserCard /></Show>
-      <Show when={ui.thread && ui.win === "open"}><ThreadWindow /></Show>
-      <Show when={ui.settings !== null}><SettingsWindow /></Show>
-      <For each={ui.popouts}>{(login, i) => <ChatPopout login={login} index={i()} />}</For>
+      <Show when={!isApp && ui.userCard && ui.win === "open"}><UserCard /></Show>
+      <Show when={!isApp && ui.thread && ui.win === "open"}><ThreadWindow /></Show>
+      <Show when={!isApp && ui.settings !== null}><SettingsWindow /></Show>
+      <For each={isApp ? [] : ui.popouts}>{(login, i) => <ChatPopout login={login} index={i()} />}</For>
     </div>
   );
 }

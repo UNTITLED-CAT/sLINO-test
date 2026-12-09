@@ -10,7 +10,10 @@
 mod dispatch;
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+use core_api::emotes::{BadgeMap, BadgeSetLoaded, EmoteScope};
+use mod_twitch_irc::RoomJoined;
 
 use core_api::{BoxFuture, Ctx, Module};
 use mod_chat_pipeline::model::ChatItem;
@@ -27,7 +30,7 @@ core_api::module! {
         name: "ui-bridge",
         depends_on: ["user", "twitch-irc", "chat-pipeline"],
         emits: [],
-        listens: ["settings.changed", "accounts.changed", "profiles.changed", "profiles.switched", "irc.connection"],
+        listens: ["settings.changed", "accounts.changed", "profiles.changed", "profiles.switched", "irc.connection", "irc.room", "badges.set"],
         serves: [],
         calls: [
             "chat.history", "irc.send",
@@ -80,10 +83,43 @@ impl UiBridge {
 }
 
 /// Потоки, на которые можно подписаться.
-pub const STREAMS: [&str; 5] = ["chat", "settings.changed", "accounts.changed", "profiles.changed", "irc.connection"];
-/// Потоки, которые макет уже слушает, но ядро ещё не шлёт (нужен twitch-api / уведомления):
+pub const STREAMS: [&str; 7] = ["chat", "settings.changed", "accounts.changed", "profiles.changed", "irc.connection", "notify.event", "badges.changed"];
+/// Потоки, которые макет уже слушает, но ядро ещё не шлёт (нужен twitch-api):
 /// подписка принимается молча, без ошибки.
-pub const RESERVED: [&str; 3] = ["channels.changed", "pins.changed", "notify.event"];
+pub const RESERVED: [&str; 2] = ["channels.changed", "pins.changed"];
+
+/// Что мост помнит сам: уведомления и бейджи (их читают запросы из отдельных задач).
+#[derive(Default)]
+pub(crate) struct Shared {
+    pub notify: Mutex<Vec<Value>>,
+    pub badges: Mutex<Badges>,
+}
+
+#[derive(Default)]
+pub(crate) struct Badges {
+    pub global: Arc<BadgeMap>,
+    pub rooms: HashMap<String, Arc<BadgeMap>>,
+    /// канал → room-id
+    pub room_of: HashMap<String, String>,
+}
+
+/// Сколько уведомлений держать.
+const NOTIFY_KEEP: usize = 500;
+
+/// Уведомление по сообщению: ▷ пинг — упоминание меня, □ активность — сработал хайлайт.
+pub fn notify_for(m: &mod_chat_pipeline::model::ChatMessage, n: u64) -> Option<Value> {
+    if m.flags.from_self || m.flags.deleted {
+        return None;
+    }
+    let (signal, rule) = if m.flags.mentions_self {
+        ("ping", "упоминание")
+    } else if m.flags.highlighted {
+        ("activity", "хайлайт")
+    } else {
+        return None;
+    };
+    Some(json!({ "id": format!("n{n}"), "channel": m.channel, "message_id": m.id, "signal": signal, "rule": rule, "at": m.timestamp, "seen": false }))
+}
 
 struct Subs(HashMap<String, Vec<Sink>>);
 
@@ -122,6 +158,8 @@ impl Module for UiBridge {
         Box::pin(async move {
             let mut rx = self.rx;
             let mut subs = Subs(HashMap::new());
+            let shared = Arc::new(Shared::default());
+            let mut notify_n = 0u64;
             let mut chat = None;
             for _ in 0..200 {
                 chat = ctx.streams().subscribe::<ChatItem>(mod_chat_pipeline::STREAM, MANIFEST.name);
@@ -139,8 +177,9 @@ impl Module for UiBridge {
                             Cmd::Call { name, args, reply } => {
                                 // Каждый запрос — своя задача: медленный (проверка токена) не держит остальные.
                                 let caller = ctx.caller();
+                                let shared = shared.clone();
                                 tokio::spawn(async move {
-                                    let _ = reply.send(dispatch::call(&caller, &name, args).await);
+                                    let _ = reply.send(dispatch::call(&caller, &shared, &name, args).await);
                                 });
                             }
                             Cmd::Subscribe { name, sink } => {
@@ -154,6 +193,20 @@ impl Module for UiBridge {
                     }
                     batch = chat.recv() => {
                         let Some(batch) = batch else { break };
+                        for item in batch.iter() {
+                            if let ChatItem::Message(m) = item {
+                                notify_n += 1;
+                                if let Some(ev) = notify_for(m, notify_n) {
+                                    {
+                                        let mut l = shared.notify.lock().unwrap();
+                                        l.push(ev.clone());
+                                        let extra = l.len().saturating_sub(NOTIFY_KEEP);
+                                        l.drain(..extra);
+                                    }
+                                    subs.send("notify.event", &ev);
+                                }
+                            }
+                        }
                         if subs.has("chat") {
                             for item in batch.iter() {
                                 if let Ok(v) = serde_json::to_value(item) {
@@ -174,6 +227,30 @@ impl Module for UiBridge {
                             subs.send("profiles.changed", &serde_json::to_value(&*e.new)?);
                         } else if let Some(e) = env.event::<ConnectionChanged>() {
                             subs.send("irc.connection", &connection_json(e));
+                        } else if let Some(e) = env.event::<RoomJoined>() {
+                            let has = {
+                                let mut b = shared.badges.lock().unwrap();
+                                b.room_of.insert(e.channel.trim_start_matches('#').to_lowercase(), e.room_id.clone());
+                                b.rooms.contains_key(&e.room_id)
+                            };
+                            if has {
+                                subs.send("badges.changed", &json!({ "channel": e.channel.trim_start_matches('#').to_lowercase() }));
+                            }
+                        } else if let Some(e) = env.event::<BadgeSetLoaded>() {
+                            let channel = {
+                                let mut b = shared.badges.lock().unwrap();
+                                match &e.scope {
+                                    EmoteScope::Global => {
+                                        b.global = e.badges.clone();
+                                        None
+                                    }
+                                    EmoteScope::Room(r) => {
+                                        b.rooms.insert(r.clone(), e.badges.clone());
+                                        b.room_of.iter().find(|(_, id)| *id == r).map(|(c, _)| c.clone())
+                                    }
+                                }
+                            };
+                            subs.send("badges.changed", &json!({ "channel": channel }));
                         }
                     }
                 }

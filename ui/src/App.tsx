@@ -4,7 +4,10 @@ import { ChatWindow } from "./components/Window";
 import { SignalIcon } from "./components/Icon";
 import { SIGNAL_INFO } from "./components/Window";
 import { conditionText } from "./condition";
-import { isApp } from "./core/tauri";
+import { isApp, view } from "./core/tauri";
+import { applyView, wireWindows } from "./core/windows";
+import { SettingsWindow } from "./components/Settings";
+import { ThreadWindow, UserCard } from "./components/Popups";
 
 const SCENES: { n: 1 | 2 | 3 | 4; title: string; sub: string }[] = [
   { n: 1, title: "Окно 1", sub: "обычный чат" },
@@ -64,8 +67,15 @@ const GAPS: [string, string][] = [
 export function App() {
   // В окне приложения — только само окно чата, без демо-панелей и пояснений.
   if (isApp) {
-    document.body.classList.add("app");
-    return <ChatWindow />;
+    document.body.classList.add("app", "view-" + view.kind);
+    applyView();
+    wireWindows();
+    switch (view.kind) {
+      case "settings": return <SettingsWindow />;
+      case "user": return <UserCard />;
+      case "thread": return <ThreadWindow />;
+      default: return <ChatWindow />; // главное окно и чат канала в отдельном окне
+    }
   }
   return (
     <div class="page">

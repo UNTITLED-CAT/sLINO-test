@@ -15,6 +15,8 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::Shared;
+
 /// Запросы, которые доходят до ядра.
 pub const IMPLEMENTED: &[&str] = &[
     "chat.history",
@@ -41,6 +43,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "accounts.import_leafyrino",
     "accounts.remove",
     "channels.info",
+    "badges.list",
+    "notify.pending",
+    "notify.mark_seen",
+    "users.card",
 ];
 
 /// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
@@ -48,7 +54,7 @@ pub const STUBBED: &[&str] =
     &["pins.get", "emotes.list", "notify.pending", "notify.rules", "notify.mark_seen", "channels.search", "channels.mark_read", "channels.update"];
 
 /// Есть в макете, но ядро пока не умеет: вызов даёт понятную ошибку.
-pub const NOT_YET: &[&str] = &["users.card", "mod.action", "irc.rejoin"];
+pub const NOT_YET: &[&str] = &["mod.action", "irc.rejoin"];
 
 fn args<T: DeserializeOwned>(name: &str, v: Value) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("{name}: неверные аргументы: {e}"))
@@ -91,7 +97,7 @@ fn check_active(c: &Caller, profile: &str) -> Result<(), String> {
     }
 }
 
-pub async fn call(c: &Caller, name: &str, a: Value) -> Result<Value, String> {
+pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Result<Value, String> {
     #[derive(serde::Deserialize)]
     struct Name {
         name: String,
@@ -279,9 +285,82 @@ pub async fn call(c: &Caller, name: &str, a: Value) -> Result<Value, String> {
             let A { channels } = args(name, a)?;
             Ok(Value::Array(channels.iter().map(|ch| channel_info(&norm_channel(ch))).collect()))
         }
+        "badges.list" => {
+            // глобальные + канала (канал важнее): ключ «имя/версия» → { title, url, url_2x }
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+            }
+            let A { channel } = args(name, a)?;
+            let b = sh.badges.lock().unwrap();
+            let mut out = serde_json::Map::new();
+            for (k, v) in b.global.iter() {
+                out.insert(k.clone(), to_json(v)?);
+            }
+            if let Some(room) = b.room_of.get(&norm_channel(&channel)).and_then(|r| b.rooms.get(r)) {
+                for (k, v) in room.iter() {
+                    out.insert(k.clone(), to_json(v)?);
+                }
+            }
+            Ok(Value::Object(out))
+        }
+        "notify.pending" => Ok(Value::Array(sh.notify.lock().unwrap().iter().filter(|e| e["seen"] == false).cloned().collect())),
+        "notify.mark_seen" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                ids: Vec<String>,
+            }
+            let A { ids } = args(name, a)?;
+            for e in sh.notify.lock().unwrap().iter_mut() {
+                if e["id"].as_str().is_some_and(|id| ids.iter().any(|x| x == id)) {
+                    e["seen"] = json!(true);
+                }
+            }
+            Ok(Value::Null)
+        }
+        "users.card" => {
+            // Пока без Helix: только то, что видно в чате (последнее сообщение человека в канале).
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                login: String,
+            }
+            let A { channel, login } = args(name, a)?;
+            let login = login.trim_start_matches('@').to_lowercase();
+            let msgs = ask(c, ChatHistory { channel: norm_channel(&channel), limit: usize::MAX }).await?;
+            let last = msgs.iter().rev().find(|m| m.author.login == login);
+            let titles: Vec<String> = {
+                let b = sh.badges.lock().unwrap();
+                let room = b.room_of.get(&norm_channel(&channel)).and_then(|r| b.rooms.get(r)).cloned();
+                last.map(|m| {
+                    m.badges
+                        .iter()
+                        .map(|x| {
+                            let k = format!("{}/{}", x.name, x.version);
+                            room.as_ref().and_then(|r| r.get(&k)).or_else(|| b.global.get(&k)).map(|i| i.title.clone()).unwrap_or(x.name.clone())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+            };
+            Ok(json!({
+                "login": login,
+                "display_name": last.map(|m| m.author.display_name.clone()).unwrap_or_else(|| login.clone()),
+                "user_id": last.map(|m| m.author.id.clone()).unwrap_or_default(),
+                "avatar_url": null,
+                "color": last.and_then(|m| m.author.color.clone()),
+                "created_at": 0,
+                "followed_at": null,
+                "sub_months": null,
+                "sub_tier": null,
+                "badges": titles,
+                "mod_log": [],
+                "banned": false,
+            }))
+        }
         // ---- заглушки ----
-        "pins.get" | "notify.mark_seen" | "channels.mark_read" => Ok(Value::Null),
-        "emotes.list" | "notify.pending" | "notify.rules" | "channels.search" => Ok(json!([])),
+        "pins.get" | "channels.mark_read" => Ok(Value::Null),
+        "emotes.list" | "notify.rules" | "channels.search" => Ok(json!([])),
         "channels.update" => {
             #[derive(serde::Deserialize)]
             struct A {

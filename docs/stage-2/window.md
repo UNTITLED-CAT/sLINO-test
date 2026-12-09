@@ -8,7 +8,15 @@
   иначе `%APPDATA%\sLINO`. Профили, аккаунты и настройки общие. **Не запускать окно и консоль одновременно**:
   оба пишут в одни файлы.
 - Окно без рамки, с тенью и эффектом Mica (Windows 11; в Windows 10 будет просто тёмный фон).
-  Таскать за пустое место шапки. ✕: клик сворачивает, Shift+клик или ПКМ закрывает.
+  Таскать за всю шапку, включая плашку канала: сдвиг мыши больше 5 px — перетаскивание, клик без сдвига —
+  обычный клик. ✕: клик сворачивает, Shift+клик или ПКМ закрывает.
+- Настройки, карточка пользователя, тред и чат канала (Shift+клик) открываются отдельными окнами Tauri
+  (`ui/src/core/windows.ts`, `index.html?view=…`), у каждого свой минимальный размер. Повторное открытие
+  поднимает уже открытое окно.
+- Уведомления: ▷ — упоминание вашего ника, □ — сработал хайлайт. Ядро (ui-bridge) держит последние 500,
+  клик по индикатору ведёт к сообщению. Правил наблюдения (WatchRule) ещё нет.
+- Бейджи Twitch с картинками: модуль emotes грузит их из Helix токеном первого аккаунта (глобальные при
+  старте, канала при входе в канал). Без аккаунта остаются значки-заглушки.
 
 ## Как устроено
 
@@ -31,10 +39,10 @@ ui/ (SolidJS) ──invoke("core_call", {name, args})──▶ slino-app (Tauri)
 
 | Есть в ядре | Заглушка (пустой ответ) | Ошибка «пока нет» |
 |---|---|---|
-| chat.history, irc.send, settings.get/set/schema, profiles.list/active/use/create/delete/set/copy/migrate/set_account/set_anonymous, profiles.channels.add/remove/move, pins.set_own, accounts.list/add_login_string/import_leafyrino/remove, channels.info (без данных Helix) | pins.get, emotes.list, notify.pending/rules/mark_seen, channels.search/mark_read/update | users.card, mod.action, irc.rejoin |
+| chat.history, irc.send, settings.get/set/schema, profiles.list/active/use/create/delete/set/copy/migrate/set_account/set_anonymous, profiles.channels.add/remove/move, pins.set_own, accounts.list/add_login_string/import_leafyrino/remove, channels.info (без данных Helix), badges.list, notify.pending/mark_seen, users.card (только из чата) | pins.get, emotes.list, notify.rules, channels.search/mark_read/update | mod.action, irc.rejoin |
 
-Потоки: chat, settings.changed, accounts.changed, profiles.changed, irc.connection.
-channels.changed, pins.changed, notify.event принимаются молча (ядро их пока не шлёт).
+Потоки: chat, settings.changed, accounts.changed, profiles.changed, irc.connection, notify.event, badges.changed.
+channels.changed и pins.changed принимаются молча (ядро их пока не шлёт).
 
 Для заглушек нужен модуль `twitch-api` (Helix + EventSub): эфир, зрители, поиск каналов, карточка,
 модерация, бейджи с картинками, эмоуты для пикера. Уведомления (□ ▷) — отдельная часть.
@@ -52,6 +60,5 @@ cargo build --release --target x86_64-pc-windows-gnu -p slino-app
 
 ## Известные ограничения
 
-- Отдельные окна чатов (Shift+клик) пока рисуются внутри главного окна, как в макете.
 - Контекстное меню обрезается краем окна (нужно отдельное окно или нативное меню).
-- В браузерной проверке окно открывается без ошибок; в Windows окно ещё не запускалось — это первая сборка.
+- Первая живая проверка (15:34): не было места для перетаскивания, окна открывались внутри, не было уведомлений и бейджей — исправлено во второй сборке.

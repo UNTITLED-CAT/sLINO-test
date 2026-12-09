@@ -137,6 +137,7 @@ const handlers: Partial<{ [K in keyof Requests]: (a: Requests[K]["args"]) => Req
   "notify.pending": () => pendingEvents.filter((e) => !e.seen),
   "notify.mark_seen": ({ ids }) => pendingEvents.forEach((e) => { if (ids.includes(e.id)) e.seen = true; }),
   "notify.rules": () => watchRules,
+  "badges.list": () => ({}),
 };
 
 // ---------- настройки, профили, аккаунты ----------
