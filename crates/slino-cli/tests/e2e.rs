@@ -96,8 +96,9 @@ async fn cli_end_to_end() {
         quit: Some(quit_tx),
         clipboard: Arc::new(FakeClipboard),
     };
+    let tokens = Arc::new(MemoryStore::default());
     let deps = slino_cli::Deps {
-        accounts: AccountsModule { validator: Arc::new(NoValidator), store: Some(Arc::new(MemoryStore::default())) },
+        accounts: AccountsModule { validator: Arc::new(NoValidator), store: Some(tokens.clone()) },
         irc: TwitchIrcModule { url },
         seventv: SevenTvModule { api: "http://127.0.0.1:9".into() },
     };
@@ -149,6 +150,17 @@ async fn cli_end_to_end() {
         assert!(t.elapsed() < Duration::from_secs(5), "нет PART: {l:?}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+
+    // 5б. Удаление аккаунта: токен стёрт, профиль default отвязан и при возврате читает анонимно.
+    use mod_accounts::store::TokenStore;
+    assert!(tokens.get("777").unwrap().is_some());
+    tx.send("/account del @Bobr".into()).unwrap();
+    wait_for(&out, "Аккаунт bobr удалён, токен стёрт из хранилища. Профили без аккаунта (читают анонимно): default.").await;
+    assert!(tokens.get("777").unwrap().is_none());
+    tx.send("/accounts".into()).unwrap();
+    wait_for(&out, "Аккаунтов нет").await;
+    tx.send("/profile use default".into()).unwrap();
+    wait_for(&out, "Профиль «default» — аноним (только чтение)").await;
 
     // 6. Отчёт проверочной части: нет необъявленных связей и нарушений шапок.
     tx.send(format!("/inspect {}", dir.join("r.json").display())).unwrap();

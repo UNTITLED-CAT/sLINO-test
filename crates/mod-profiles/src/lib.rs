@@ -14,7 +14,7 @@ core_api::module! {
         depends_on: [],
         emits: ["profiles.switched", "profiles.changed"],
         listens: [],
-        serves: ["profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit"],
+        serves: ["profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.forget_account"],
         calls: [],
         reads: [],
         writes: ["profiles.active"],
@@ -200,6 +200,13 @@ impl Request for DeleteProfile {
 }
 
 pub struct EditProfile(pub Edit);
+
+/// Аккаунт удалён: отвязать его от всех профилей (они становятся анонимными). Ответ — имена профилей.
+pub struct ForgetAccount(pub String);
+impl Request for ForgetAccount {
+    const NAME: &'static str = "profiles.forget_account";
+    type Response = Vec<String>;
+}
 impl Request for EditProfile {
     const NAME: &'static str = "profiles.edit";
     type Response = Result<Profile, String>;
@@ -310,6 +317,27 @@ impl Module for ProfilesModule {
                             save(&dir, &s);
                             r.send(Ok(()));
                         }
+                        continue;
+                    }
+                    Err(e) => e,
+                };
+                let env = match env.into_request::<ForgetAccount>() {
+                    Ok((req, r)) => {
+                        let old = active(&s);
+                        let mut names = Vec::new();
+                        for p in s.profiles.iter_mut().filter(|p| p.account.as_deref() == Some(req.0.as_str())) {
+                            p.account = None;
+                            names.push(p.name.clone());
+                        }
+                        if !names.is_empty() {
+                            save(&dir, &s);
+                            let new = active(&s);
+                            if old != new {
+                                ctx.write(STATE_KEY, new.clone());
+                                ctx.emit(ProfileChanged { old: Arc::new(old), new: Arc::new(new) });
+                            }
+                        }
+                        r.send(names);
                         continue;
                     }
                     Err(e) => e,

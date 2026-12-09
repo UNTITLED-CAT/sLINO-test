@@ -7,6 +7,7 @@ pub enum Cmd {
     LoginString(String),
     LoginImport(Option<String>),
     UseAccount(String),
+    RemoveAccount(String),
     Anon,
     Accounts,
     Join(Vec<String>),
@@ -41,7 +42,8 @@ pub enum Cmd {
 
 pub const HELP: &str = "\
 Чаты:      /join <канал…>  /part [канал]  /c <канал|номер>  /n  /p  /list  /history [n]
-Вход:      /login  /login import [путь к settings.json]  /account <логин>  /anon  /accounts  /open
+Вход:      /login  /login import [путь к settings.json]  /account <логин>  /account del <логин>
+           /anon  /accounts  /open
 Профили:   /profile [list]  /profile new <имя>  /profile use <имя>  /profile del <имя>
 Хайлайты:  /hl list  /hl add <фраза> <#цвет> [alert] [sound]  /hl del <номер>
 Игноры:    /ignore list  /ignore user <логин>  /ignore phrase <текст>  /unignore user|phrase <…>
@@ -81,7 +83,12 @@ pub fn parse(line: &str) -> Cmd {
             Some(s) if s.starts_with("username=") => Cmd::LoginString(rest_from(0)),
             Some(_) => Cmd::Error("использование: /login или /login import [путь]".into()),
         },
-        "account" => need(1, "/account <логин>").unwrap_or_else(|| Cmd::UseAccount(args[0].to_lowercase())),
+        "account" => match (args.first().copied(), args.get(1)) {
+            (Some("del" | "remove" | "rm"), Some(l)) => Cmd::RemoveAccount(l.trim_start_matches('@').to_lowercase()),
+            (Some("del" | "remove" | "rm"), None) => Cmd::Error("использование: /account del <логин>".into()),
+            (Some(l), None) => Cmd::UseAccount(l.trim_start_matches('@').to_lowercase()),
+            _ => Cmd::Error("использование: /account <логин> или /account del <логин>".into()),
+        },
         "anon" | "logout" => Cmd::Anon,
         "accounts" => Cmd::Accounts,
         "open" => Cmd::Open,

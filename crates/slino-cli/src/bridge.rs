@@ -7,11 +7,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_api::{BoxFuture, Ctx, Envelope, Module, StreamSubscriber};
-use mod_accounts::{Account, AddLoginString, ImportLeafyrino, LOGIN_URL};
+use mod_accounts::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
 use mod_chat_pipeline::model::{ChatItem, ChatMessage, MessageKind};
 use mod_chat_pipeline::ChatHistory;
 use mod_emotes_7tv::EmotesLoaded;
-use mod_profiles::{CreateProfile, DeleteProfile, Edit, EditProfile, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
+use mod_profiles::{CreateProfile, DeleteProfile, Edit, EditProfile, ForgetAccount, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
 use mod_settings::{SetSetting, Settings};
 use mod_twitch_irc::conn::{ConnKind, ConnState};
 use mod_twitch_irc::{ConnectionChanged, SendMessage};
@@ -28,8 +28,8 @@ core_api::module! {
         listens: ["irc.connection", "profiles.switched", "emotes.loaded"],
         serves: [],
         calls: [
-            "settings.set", "accounts.add_login_string", "accounts.import_leafyrino",
-            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
+            "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
+            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.forget_account",
             "irc.send", "chat.history"
         ],
         reads: ["settings", "profiles.active", "accounts.list"],
@@ -301,6 +301,15 @@ impl St {
                     self.edit(ctx, Edit::SetAccount(Some(a.user_id)), &format!("Профиль «{}» теперь от имени {}", profile.name, a.login)).await;
                 }
                 None => self.warn(ctx, &format!("нет аккаунта {login}. /accounts — список, /login — добавить")),
+            },
+            Cmd::RemoveAccount(login) => match ctx.call(RemoveAccount(login.clone())).await {
+                Ok(Some(acc)) => {
+                    let detached = ctx.call(ForgetAccount(acc.user_id.clone())).await.unwrap_or_default();
+                    let tail = if detached.is_empty() { String::new() } else { format!(" Профили без аккаунта (читают анонимно): {}.", detached.join(", ")) };
+                    self.note(ctx, &format!("Аккаунт {} удалён, токен стёрт из хранилища.{tail}", acc.login));
+                }
+                Ok(None) => self.warn(ctx, &format!("нет аккаунта {login}. /accounts — список")),
+                Err(e) => self.warn(ctx, &e.to_string()),
             },
             Cmd::Anon => {
                 self.edit(ctx, Edit::SetAccount(None), "Аккаунт снят: профиль читает чат анонимно. Каналы и настройки профиля сохранены.").await;

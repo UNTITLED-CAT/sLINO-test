@@ -14,6 +14,9 @@ fn command_parsing() {
     assert_eq!(parse("username=a;user_id=1;client_id=c;oauth_token=t"), Cmd::LoginString("username=a;user_id=1;client_id=c;oauth_token=t".into()));
     assert_eq!(parse("/login import C:\\Users\\x y\\settings.json"), Cmd::LoginImport(Some("C:\\Users\\x y\\settings.json".into())));
     assert!(matches!(parse("/wat"), Cmd::Error(_)));
+    assert_eq!(parse("/account del @Bobr"), Cmd::RemoveAccount("bobr".into()));
+    assert_eq!(parse("/account Bobr"), Cmd::UseAccount("bobr".into()));
+    assert!(matches!(parse("/account del"), Cmd::Error(_)));
     let ch = vec!["alpha".to_string(), "beta".into(), "gamma".into()];
     assert_eq!(resolve_channel(&ch, "2").as_deref(), Some("beta"));
     assert_eq!(resolve_channel(&ch, "#GAM").as_deref(), Some("gamma"));

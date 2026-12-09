@@ -162,7 +162,7 @@ impl Request for GetToken {
 pub struct RemoveAccount(pub String);
 impl Request for RemoveAccount {
     const NAME: &'static str = "accounts.remove";
-    type Response = bool;
+    type Response = Option<Account>;
 }
 
 #[derive(Debug, Clone)]
@@ -299,14 +299,15 @@ impl Module for AccountsModule {
                     None => None,
                 };
                 if let Some(Ok((req, r))) = env.map(|e| e.into_request::<RemoveAccount>()) {
-                    let n = st.list.len();
-                    st.list.retain(|a| a.user_id != req.0 && a.login != req.0.to_lowercase());
-                    let removed = st.list.len() != n;
-                    if removed {
-                        let _ = st.store.delete(&req.0);
+                    // Удаляем по user_id или логину; токен в хранилище лежит под user_id.
+                    let key = req.0.trim().trim_start_matches('@').to_lowercase();
+                    let found = st.list.iter().find(|a| a.user_id == key || a.login == key).cloned();
+                    if let Some(acc) = &found {
+                        st.list.retain(|a| a.user_id != acc.user_id);
+                        let _ = st.store.delete(&acc.user_id);
                         save_list(&st.dir, &st.list);
                     }
-                    r.send(removed);
+                    r.send(found);
                 }
                 if st.list != before {
                     ctx.write(STATE_KEY, st.list.clone());
