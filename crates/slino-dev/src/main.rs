@@ -265,6 +265,13 @@ async fn main() -> anyhow::Result<()> {
     let _rt = slino_cli::builder(&dir, deps)?.module(ui).start()?;
 
     // Аккаунт и каналы, как у живого пользователя.
+    // SLINO_DEV_FRESH=1 — первый запуск: без аккаунта, каналов и правил
+    if std::env::var("SLINO_DEV_FRESH").is_ok() {
+        let ui_listener = TcpListener::bind(("127.0.0.1", port)).await?;
+        println!("slino-dev (чистый): ws://127.0.0.1:{port}");
+        serve_ui(ui_listener, h).await;
+        return Ok(());
+    }
     let active = h.call("profiles.active", json!({})).await.map_err(anyhow::Error::msg)?["name"].as_str().unwrap_or("default").to_string();
     h.call("accounts.add_login_string", json!({ "text": "username=bobr;user_id=777;client_id=dev;oauth_token=devtoken" })).await.map_err(anyhow::Error::msg)?;
     h.call("profiles.set_account", json!({ "profile": active, "account": "777" })).await.map_err(anyhow::Error::msg)?;
