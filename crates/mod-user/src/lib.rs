@@ -8,6 +8,7 @@
 
 pub mod accounts;
 pub mod profiles;
+pub mod schema;
 pub mod settings;
 pub mod store;
 
@@ -27,9 +28,9 @@ core_api::module! {
         emits: ["settings.changed", "accounts.changed", "accounts.invalid", "profiles.switched", "profiles.changed"],
         listens: [],
         serves: [
-            "settings.get", "settings.set",
+            "settings.get", "settings.set", "settings.schema",
             "accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove",
-            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
+            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.set",
         ],
         calls: [],
         reads: [],
@@ -138,6 +139,7 @@ impl Module for UserModule {
                 if let Some(env) = env {
                     'h: {
                         // ---- настройки ----
+                        on!('h, env, schema::GetSchema, |_, r| { r.send(schema::schema()) });
                         on!('h, env, GetSettings, |_, r| { r.send(set.clone()) });
                         on!('h, env, SetSetting, |req, r| {
                             match set.with(&req.key, &req.value) {
@@ -236,6 +238,17 @@ impl Module for UserModule {
                                 prof.profiles.retain(|p| p.name != req.0);
                                 profiles::save(&dir, &prof);
                                 r.send(Ok(()));
+                            }
+                        });
+                        on!('h, env, SetProfileField, |req, r| {
+                            let idx = prof.profiles.iter().position(|p| p.name == prof.active).unwrap();
+                            match prof.profiles[idx].with_json(&req.key, req.value) {
+                                Err(e) => r.send(Err(e)),
+                                Ok(new) => {
+                                    prof.profiles[idx] = new.clone();
+                                    profiles::save(&dir, &prof);
+                                    r.send(Ok(new));
+                                }
                             }
                         });
                         if let Ok((req, r)) = env.into_request::<EditProfile>() {

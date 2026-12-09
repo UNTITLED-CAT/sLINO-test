@@ -31,6 +31,8 @@
 | 1+ | Журнал в файл | 11:29 | 11:30 | ~1 мин | core-runtime/src/logfile.rs | +~110 строк |
 | 1+ | Типы для TS из Rust (ts-rs) | 11:30 | 11:32 | ~2 мин | bindings/ts (14 типов) | — |
 | 1+ | Документы, сборка exe, пуш | 11:32 | 11:36 | ~4 мин | [stage-1/after-audit.md](stage-1/after-audit.md) | — |
+| UI | Анализ итогового макета (sLINO-bp.html) против задачи проекта и ядра | 14:28 | 14:34 | ~6 мин | [документ](https://claude.ai/artifact/Gd9NA6GqWWjmB7v81uzrwQ) | — |
+| 1+ | Схема настроек из ядра (`settings.schema`), запись полей профиля, хайлайты с regex/регистром/условием | 14:42 | 14:55 | ~13 мин | [settings-schema.md](settings-schema.md), bindings/settings-schema.json | +~450 строк, 58 тестов |
 
 ## Наблюдения для анализа
 

@@ -195,7 +195,10 @@ impl Step<Draft, Snap> for FragmentsStep {
     }
 }
 
-pub struct HighlightsStep;
+#[derive(Default)]
+pub struct HighlightsStep {
+    regex: crate::rules::RegexCache,
+}
 impl Step<Draft, Snap> for HighlightsStep {
     fn decl(&self) -> &'static StepDecl {
         &HIGHLIGHTS
@@ -216,7 +219,7 @@ impl Step<Draft, Snap> for HighlightsStep {
             }
         }
         for rule in &s.profile.highlights {
-            if contains_word(&d.msg.text, &rule.pattern) {
+            if crate::rules::highlight_matches(rule, &d.msg, &self.regex) {
                 hits.push(Hit { name: &rule.pattern, color: &rule.color, sound: rule.sound, alert: rule.alert });
             }
         }
@@ -229,5 +232,5 @@ impl Step<Draft, Snap> for HighlightsStep {
 }
 
 pub fn all_steps() -> Vec<Box<dyn Step<Draft, Snap>>> {
-    vec![Box::new(IgnoreStep), Box::new(AuthorStep), Box::new(FragmentsStep), Box::new(HighlightsStep)]
+    vec![Box::new(IgnoreStep), Box::new(AuthorStep), Box::new(FragmentsStep), Box::new(HighlightsStep::default())]
 }

@@ -23,7 +23,7 @@ impl Validator for FakeValidator {
 }
 
 mod probe {
-    core_api::module! { static MANIFEST = { name: "probe", depends_on: ["user"], emits: [], listens: ["accounts.invalid", "accounts.changed"], serves: [], calls: ["accounts.list", "accounts.remove", "profiles.edit"], reads: ["profiles.active"], writes: [], streams: [] } }
+    core_api::module! { static MANIFEST = { name: "probe", depends_on: ["user"], emits: [], listens: ["accounts.invalid", "accounts.changed"], serves: [], calls: ["accounts.list", "accounts.remove", "profiles.edit", "settings.schema", "profiles.set"], reads: ["profiles.active"], writes: [], streams: [] } }
 }
 
 /// Что увидел зонд; тест проверяет это снаружи.
@@ -33,6 +33,8 @@ struct Report {
     logins_after_check: Vec<String>,
     detached: Vec<String>,
     profile_account_after_remove: Option<Option<String>>,
+    schema_sections: usize,
+    set_highlights: usize,
 }
 
 /// Зонд прогоняет сценарий изнутри ядра (вызовы идут через его контекст и попадают в проверку шапок).
@@ -62,6 +64,10 @@ impl Module for Probe {
             rep.detached = ctx.call(RemoveAccount("@Expired".into())).await?.map(|r| r.detached_profiles).unwrap_or_default();
             tokio::time::sleep(Duration::from_millis(50)).await;
             rep.profile_account_after_remove = ctx.read::<Profile>(keys::PROFILE).map(|p| p.account.clone());
+            // Схема и запись поля профиля по ключу схемы.
+            rep.schema_sections = ctx.call(mod_user::schema::GetSchema).await?.sections.len();
+            let v = serde_json::json!([{"pattern": "бобр", "color": "#ff0000"}]);
+            rep.set_highlights = ctx.call(SetProfileField { key: "highlights".into(), value: v }).await?.map_err(anyhow::Error::msg)?.highlights.len();
             let _ = self.0.send(rep);
             Ok(())
         })
@@ -89,6 +95,8 @@ async fn token_check_and_remove() {
     assert_eq!(rep.logins_after_check, vec!["renamed", "expired", "offline"]);
     assert_eq!(rep.detached, vec!["default"]);
     assert_eq!(rep.profile_account_after_remove, Some(None));
+    assert!(rep.schema_sections >= 6);
+    assert_eq!(rep.set_highlights, 1);
     assert!(store.get("2").unwrap().is_none());
     assert_eq!(store.get("3").unwrap().as_deref(), Some("whatever"));
     let _ = std::fs::remove_dir_all(&dir);

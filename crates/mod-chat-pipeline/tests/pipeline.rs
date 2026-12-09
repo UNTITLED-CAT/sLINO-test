@@ -222,10 +222,7 @@ fn first_msg(items: &[ChatItem]) -> Arc<ChatMessage> {
 #[test]
 fn processor_highlights_ignores_history() {
     let mut profile = Profile::named("p");
-    profile.highlights = vec![
-        HighlightRule { pattern: "rust".into(), color: "#ff8800".into(), alert: false, sound: false },
-        HighlightRule { pattern: "tauri".into(), color: "#0088ff".into(), alert: true, sound: true },
-    ];
+    profile.highlights = vec![HighlightRule::word("rust", "#ff8800"), HighlightRule { alert: true, sound: true, ..HighlightRule::word("tauri", "#0088ff") }];
     profile.ignored_users = vec!["spammer".into()];
     profile.user_colors.insert("alice".into(), "#123456".into());
     let s = snap(profile, Some("bobr"));
@@ -304,4 +301,30 @@ fn leafyrino_snapshots_author_and_text() {
         checked += 1;
     }
     assert!(checked > 50, "проверено только {checked}");
+}
+
+#[test]
+fn highlight_regex_case_condition() {
+    use mod_user::Condition;
+    let mut profile = Profile::named("p");
+    profile.highlights = vec![
+        HighlightRule { regex: true, ..HighlightRule::word(r"\bбобр\w*", "#ff0000") },
+        HighlightRule { case_sensitive: true, ..HighlightRule::word("LINO", "#00ff00") },
+        HighlightRule {
+            condition: Some(Condition::Not(Box::new(Condition::Any(vec![Condition::Author(vec!["nightbot".into()]), Condition::IsReply(true)])))),
+            ..HighlightRule::word("стрим", "#0000ff")
+        },
+        HighlightRule { regex: true, ..HighlightRule::word("(сломан", "#ffffff") }, // ошибочный regex — не срабатывает и не падает
+    ];
+    let s = snap(profile, None);
+    let mut p = Processor::new();
+    let colors =
+        |p: &mut Processor, raw: &str| -> Vec<String> { first_msg(&p.handle(line(raw), &s)).highlight.as_ref().map(|h| h.colors.clone()).unwrap_or_default() };
+    assert_eq!(colors(&mut p, "@id=1 :a!a@a PRIVMSG #c :Бобрито LINO стрим (сломан"), vec!["#ff0000", "#00ff00", "#0000ff"]);
+    assert_eq!(colors(&mut p, "@id=2 :a!a@a PRIVMSG #c :lino"), Vec::<String>::new());
+    assert_eq!(colors(&mut p, "@id=3 :nightbot!n@n PRIVMSG #c :стрим скоро"), Vec::<String>::new());
+    assert_eq!(
+        colors(&mut p, "@id=4;reply-parent-msg-id=1;reply-parent-user-login=a;reply-parent-display-name=a;reply-parent-msg-body=x :b!b@b PRIVMSG #c :стрим"),
+        Vec::<String>::new()
+    );
 }

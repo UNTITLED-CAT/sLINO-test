@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "sections": [
+    {
+      "id": "chat",
+      "title": "Лента",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "timestamps",
+          "label": "Показывать время",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "timestamp_format",
+          "label": "Формат времени",
+          "hint": "strftime: %H часы, %M минуты, %S секунды",
+          "kind": {
+            "type": "text",
+            "placeholder": "%H:%M",
+            "max_len": 32
+          },
+          "optional": false
+        },
+        {
+          "key": "badges",
+          "label": "Показывать бейджи",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "colorize_nicknames",
+          "label": "Цветные ники",
+          "hint": "Если у пользователя нет своего цвета — цвет из палитры Twitch",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "max_messages",
+          "label": "Сообщений в памяти на канал",
+          "hint": null,
+          "kind": {
+            "type": "int",
+            "min": 100,
+            "max": 10000,
+            "unit": "сообщений"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "highlights_app",
+      "title": "Подсветка: общее",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "highlight_self",
+          "label": "Подсвечивать упоминания своего ника",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "self_highlight_color",
+          "label": "Цвет упоминания",
+          "hint": null,
+          "kind": {
+            "type": "color"
+          },
+          "optional": false
+        },
+        {
+          "key": "max_highlight_colors",
+          "label": "Сколько цветов полосами",
+          "hint": null,
+          "kind": {
+            "type": "int",
+            "min": 1,
+            "max": 8,
+            "unit": null
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "console",
+      "title": "Консоль (slino.exe)",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "colors",
+          "label": "Цвета",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "links",
+          "label": "Кликабельные ссылки (OSC 8)",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "highlights",
+      "title": "Хайлайты профиля",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "highlights",
+          "label": "Правила",
+          "hint": null,
+          "kind": {
+            "type": "table",
+            "columns": [
+              {
+                "key": "pattern",
+                "label": "Слово или выражение",
+                "hint": null,
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false
+              },
+              {
+                "key": "regex",
+                "label": "Regex",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false
+              },
+              {
+                "key": "case_sensitive",
+                "label": "С учётом регистра",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false
+              },
+              {
+                "key": "color",
+                "label": "Цвет",
+                "hint": null,
+                "kind": {
+                  "type": "color"
+                },
+                "optional": false
+              },
+              {
+                "key": "sound",
+                "label": "Звук",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false
+              },
+              {
+                "key": "alert",
+                "label": "Оповещение",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false
+              },
+              {
+                "key": "condition",
+                "label": "Условие",
+                "hint": "Срабатывать, только если условие выполнено. Например: НЕ автор ∈ [nightbot]",
+                "kind": {
+                  "type": "custom",
+                  "component": "condition"
+                },
+                "optional": true
+              }
+            ],
+            "add_label": "Добавить хайлайт"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "ignores",
+      "title": "Игнор",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "ignored_users",
+          "label": "Пользователи",
+          "hint": null,
+          "kind": {
+            "type": "list",
+            "item": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "item_label": "логин"
+          },
+          "optional": false
+        },
+        {
+          "key": "ignored_phrases",
+          "label": "Фразы",
+          "hint": null,
+          "kind": {
+            "type": "list",
+            "item": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "item_label": "фраза"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "user_colors",
+      "title": "Свои цвета ников",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "user_colors",
+          "label": "Цвета",
+          "hint": null,
+          "kind": {
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Логин",
+            "value": {
+              "type": "color"
+            },
+            "value_label": "Цвет"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "accounts",
+      "title": "Аккаунты и вход",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "accounts",
+          "label": "Аккаунты",
+          "hint": null,
+          "kind": {
+            "type": "custom",
+            "component": "accounts"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "profiles",
+      "title": "Профили",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "profiles",
+          "label": "Профили и перенос данных",
+          "hint": null,
+          "kind": {
+            "type": "custom",
+            "component": "profiles"
+          },
+          "optional": false
+        }
+      ]
+    }
+  ]
+}

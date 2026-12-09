@@ -4,6 +4,7 @@
 pub mod colors;
 pub mod links;
 pub mod model;
+pub mod rules;
 pub mod steps;
 
 use std::collections::{HashMap, VecDeque};

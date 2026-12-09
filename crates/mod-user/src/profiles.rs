@@ -13,7 +13,7 @@ pub(crate) const STATE_KEY: &str = "profiles.active";
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
 #[ts(export)]
 pub struct HighlightRule {
-    /// Слово или фраза (без учёта регистра).
+    /// Слово или фраза; при `regex` — регулярное выражение.
     pub pattern: String,
     /// Цвет `#rrggbb` или `#rrggbbaa`.
     pub color: String,
@@ -21,6 +21,44 @@ pub struct HighlightRule {
     pub alert: bool,
     #[serde(default)]
     pub sound: bool,
+    /// `pattern` — регулярное выражение (иначе ищется слово или фраза целиком).
+    #[serde(default)]
+    pub regex: bool,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    /// Дополнительное условие: правило срабатывает, только если оно выполнено.
+    /// Защита от случайных срабатываний: `{"not": {"author": ["nightbot"]}}`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub condition: Option<Condition>,
+}
+
+impl HighlightRule {
+    pub fn word(pattern: &str, color: &str) -> Self {
+        Self { pattern: pattern.into(), color: color.into(), alert: false, sound: false, regex: false, case_sensitive: false, condition: None }
+    }
+}
+
+/// Условие над сообщением. Общий язык для хайлайтов и правил уведомлений: И / ИЛИ / НЕ + простые проверки.
+/// В JSON: `{"all": [...]}`, `{"not": {...}}`, `{"author_role": "vip"}`, `{"text_contains": "бобр"}`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Condition {
+    All(Vec<Condition>),
+    Any(Vec<Condition>),
+    Not(Box<Condition>),
+    /// broadcaster | moderator | vip | subscriber (по бейджам).
+    AuthorRole(String),
+    /// Логины автора (без учёта регистра).
+    Author(Vec<String>),
+    /// Подстрока без учёта регистра.
+    TextContains(String),
+    TextRegex(String),
+    /// Первое сообщение пользователя в канале.
+    FirstMessage(bool),
+    /// Сообщение — ответ на другое (в цитате ответа часто повторяют чужой текст).
+    IsReply(bool),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
@@ -151,6 +189,48 @@ pub fn apply(p: &mut Profile, e: Edit) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Ключи профиля, которые можно менять целиком через `profiles.set` (они же описаны в схеме).
+/// Имя, аккаунт и каналы меняются своими запросами: там есть побочные действия (JOIN/PART).
+pub const SETTABLE_KEYS: [&str; 4] = ["highlights", "ignored_users", "ignored_phrases", "user_colors"];
+
+impl Profile {
+    /// Заменить одно поле значением из JSON (как прислал интерфейс по схеме) с проверкой.
+    pub fn with_json(&self, key: &str, value: serde_json::Value) -> Result<Profile, String> {
+        if !SETTABLE_KEYS.contains(&key) {
+            return Err(format!("поле профиля «{key}» так не меняется. Можно: {}", SETTABLE_KEYS.join(", ")));
+        }
+        let mut obj = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        obj.as_object_mut().unwrap().insert(key.into(), value);
+        let next: Profile = serde_json::from_value(obj).map_err(|e| format!("неверное значение для {key}: {e}"))?;
+        for h in &next.highlights {
+            if h.pattern.trim().is_empty() {
+                return Err("пустой шаблон хайлайта".into());
+            }
+            if !valid_color(&h.color) {
+                return Err(format!("цвет «{}» должен быть вида #rrggbb", h.color));
+            }
+        }
+        if let Some(c) = next.user_colors.values().find(|c| !valid_color(c)) {
+            return Err(format!("цвет «{c}» должен быть вида #rrggbb"));
+        }
+        Ok(next)
+    }
+}
+
+pub fn valid_color(c: &str) -> bool {
+    c.starts_with('#') && (c.len() == 7 || c.len() == 9) && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+/// Записать поле активного профиля по ключу схемы.
+pub struct SetProfileField {
+    pub key: String,
+    pub value: serde_json::Value,
+}
+impl Request for SetProfileField {
+    const NAME: &'static str = "profiles.set";
+    type Response = Result<Profile, String>;
 }
 
 /// Разница каналов при переключении: (выйти, войти).

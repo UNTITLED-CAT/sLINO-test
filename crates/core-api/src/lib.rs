@@ -5,6 +5,7 @@ pub mod bus;
 pub mod emotes;
 pub mod manifest;
 pub mod pipeline;
+pub mod schema;
 pub mod stream;
 
 /// Журнал: модули пишут через `core_api::log::{info, warn, error}`; куда писать, решает Bootstrap.

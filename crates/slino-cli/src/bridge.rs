@@ -438,7 +438,7 @@ impl St {
             Cmd::HlAdd { pattern, color, alert, sound } => {
                 self.edit(
                     ctx,
-                    Edit::AddHighlight(HighlightRule { pattern: pattern.clone(), color, alert, sound }),
+                    Edit::AddHighlight(HighlightRule { alert, sound, ..HighlightRule::word(&pattern, &color) }),
                     &format!("Хайлайт «{pattern}» добавлен в профиль «{}»", profile.name),
                 )
                 .await;
