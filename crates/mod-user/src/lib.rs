@@ -24,7 +24,7 @@ core_api::module! {
     static MANIFEST = {
         name: "user",
         depends_on: [],
-        emits: ["settings.changed", "accounts.changed", "profiles.switched", "profiles.changed"],
+        emits: ["settings.changed", "accounts.changed", "accounts.invalid", "profiles.switched", "profiles.changed"],
         listens: [],
         serves: [
             "settings.get", "settings.set",
@@ -96,9 +96,41 @@ impl Module for UserModule {
             let active = |s: &profiles::Store| s.profiles.iter().find(|p| p.name == s.active).cloned().unwrap();
             ctx.write(keys::PROFILE, active(&prof));
 
-            while let Some(env) = ctx.recv().await {
+            // Проверка токенов при старте — в фоне, чтобы не держать остальные запросы.
+            let (check_tx, mut check_rx) = tokio::sync::mpsc::unbounded_channel::<(Account, Result<Validated, String>)>();
+            for a in acc.list.clone() {
+                let Ok(Some(token)) = acc.store.get(&a.user_id) else { continue };
+                let (v, tx) = (acc.validator.clone(), check_tx.clone());
+                tokio::spawn(async move {
+                    let res = v.validate(token).await;
+                    let _ = tx.send((a, res));
+                });
+            }
+            drop(check_tx);
+
+            loop {
                 let accounts_before = acc.list.clone();
                 let profile_before = active(&prof);
+                let env = tokio::select! {
+                    env = ctx.recv() => match env {
+                        Some(env) => Some(env),
+                        None => break,
+                    },
+                    Some((a, res)) = check_rx.recv() => {
+                        match check_outcome(&a, res) {
+                            CheckOutcome::Updated(new) => {
+                                if let Some(x) = acc.list.iter_mut().find(|x| x.user_id == new.user_id) {
+                                    *x = new;
+                                    accounts::save_list(&acc.dir, &acc.list);
+                                }
+                            }
+                            CheckOutcome::Invalid(reason) => ctx.emit(AccountInvalid { account: a, reason }),
+                            CheckOutcome::Ok | CheckOutcome::Unknown => {}
+                        }
+                        None
+                    }
+                };
+                if let Some(env) = env {
                 'h: {
                     // ---- настройки ----
                     on!('h, env, GetSettings, |_, r| { r.send(set.clone()) });
@@ -213,6 +245,7 @@ impl Module for UserModule {
                             }
                         }
                     }
+                }
                 }
 
                 // События и общее состояние — по факту изменений, в одном месте.

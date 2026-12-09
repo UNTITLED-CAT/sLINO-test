@@ -13,3 +13,6 @@ reqwest.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+
+[dev-dependencies]
+core-runtime.workspace = true

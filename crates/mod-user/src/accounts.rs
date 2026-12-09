@@ -156,6 +156,39 @@ impl Request for RemoveAccount {
     type Response = Option<Removed>;
 }
 
+/// При старте токен аккаунта не прошёл проверку в Twitch: нужен повторный вход.
+#[derive(Debug, Clone)]
+pub struct AccountInvalid {
+    pub account: Account,
+    pub reason: String,
+}
+impl Event for AccountInvalid {
+    const NAME: &'static str = "accounts.invalid";
+}
+
+/// Итог проверки одного токена при старте. Ошибки сети и отключённая проверка — не повод
+/// считать токен плохим: офлайн-запуск не должен разлогинивать.
+#[derive(Debug, PartialEq)]
+pub enum CheckOutcome {
+    Ok,
+    /// Twitch сменил логин или client_id: обновить запись.
+    Updated(Account),
+    Invalid(String),
+    Unknown,
+}
+
+pub fn check_outcome(acc: &Account, res: Result<Validated, String>) -> CheckOutcome {
+    match res {
+        Ok(v) if v.user_id != acc.user_id => CheckOutcome::Invalid(format!("токен принадлежит {} ({})", v.login, v.user_id)),
+        Ok(v) if v.login != acc.login || v.client_id != acc.client_id => {
+            CheckOutcome::Updated(Account { user_id: acc.user_id.clone(), login: v.login, client_id: v.client_id })
+        }
+        Ok(_) => CheckOutcome::Ok,
+        Err(e) if e == "токен недействителен" => CheckOutcome::Invalid(e),
+        Err(_) => CheckOutcome::Unknown,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AccountsChanged(pub Arc<Vec<Account>>);
 impl Event for AccountsChanged {

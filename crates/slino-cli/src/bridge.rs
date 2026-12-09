@@ -25,7 +25,7 @@ core_api::module! {
         name: "cli-bridge",
         depends_on: ["user", "twitch-irc", "chat-pipeline"],
         emits: [],
-        listens: ["irc.connection", "profiles.switched", "emotes.set"],
+        listens: ["irc.connection", "profiles.switched", "emotes.set", "accounts.invalid"],
         serves: [],
         calls: [
             "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
@@ -547,6 +547,10 @@ impl St {
                 None if e.scope == core_api::emotes::EmoteScope::Global => self.note(ctx, &format!("{who}: {} глобальных эмоутов", e.emotes.len())),
                 None => {} // наборы каналов не шумят в консоли
             }
+            return;
+        }
+        if let Some(e) = env.event::<mod_user::AccountInvalid>() {
+            self.warn(ctx, &format!("Токен аккаунта {} не принят Twitch ({}). Войдите заново через /login: запись аккаунта обновится.", e.account.login, e.reason));
         }
     }
 
