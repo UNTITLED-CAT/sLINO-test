@@ -179,6 +179,15 @@ async fn fake_http(listener: TcpListener) {
                 ("200 OK", r#"{"data":[{"broadcaster_login":"delta","display_name":"Delta","is_live":true,"game_name":"Art"},{"broadcaster_login":"deltarune_fan","display_name":"DeltaruneFan","is_live":false,"game_name":""}]}"#.to_string())
             } else if path.starts_with("/helix/moderation/") {
                 ("200 OK", "{}".to_string())
+            } else if let Some(rest) = path.strip_prefix("/recent/recent-messages/") {
+                let ch = rest.split('?').next().unwrap_or("");
+                let t0 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 - 600_000;
+                let lines: Vec<String> = ["доброе утро", "кто тут был вчера?", "это сообщение из истории"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| format!("@historical=1;id=hist-{ch}-{i};tmi-sent-ts={};display-name=Old{i};color=#888888 :old{i}!old{i}@old{i}.tmi.twitch.tv PRIVMSG #{ch} :{t}", t0 + i as i64 * 60_000))
+                    .collect();
+                ("200 OK", serde_json::json!({ "messages": lines, "error": null }).to_string())
             } else if path.starts_with("/bttv/users/twitch/") {
                 ("200 OK", r#"{"channelEmotes":[{"id":"5f1b0186cf6d2144653d2970","code":"catJAM"}],"sharedEmotes":[]}"#.to_string())
             } else {
@@ -245,7 +254,7 @@ async fn main() -> anyhow::Result<()> {
     let (ui, h) = UiBridge::new();
     let deps = slino_cli::Deps {
         user: UserModule { validator: Arc::new(NoValidator), store: Some(Arc::new(MemoryStore::default())) },
-        irc: TwitchIrcModule { url: irc_url },
+        irc: TwitchIrcModule { url: irc_url, recent: Some(format!("{http_url}/recent")) },
         emotes: EmotesModule::with(vec![
             Arc::new(SevenTv { api: format!("{http_url}/7tv") }),
             Arc::new(Bttv { api: format!("{http_url}/bttv") }),

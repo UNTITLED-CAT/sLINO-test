@@ -328,3 +328,25 @@ fn highlight_regex_case_condition() {
         Vec::<String>::new()
     );
 }
+
+#[test]
+fn recent_messages_go_before_live_without_duplicates() {
+    let s = snap(Profile::named("p"), Some("bobr"));
+    let mut p = Processor::new();
+    // живое пришло раньше истории
+    p.handle(line("@id=live1;tmi-sent-ts=5000 :alice!a@a PRIVMSG #chan :живое"), &s);
+    let hist = [
+        line("@historical=1;id=h1;tmi-sent-ts=1000 :old!o@o PRIVMSG #chan :bobr старое"),
+        line("@historical=1;id=h2;tmi-sent-ts=2000 :old!o@o PRIVMSG #chan :ещё"),
+        line("@historical=1;id=live1;tmi-sent-ts=5000 :alice!a@a PRIVMSG #chan :живое"),
+    ];
+    let items = p.handle_history("chan", &hist, &s);
+    assert!(matches!(&items[..], [ChatItem::Reloaded { channel }] if channel == "chan"));
+    let h = p.history("chan", 10);
+    assert_eq!(h.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["h1", "h2", "live1"]);
+    assert!(h[0].flags.historic && h[1].flags.historic && !h[2].flags.historic);
+    // системная строка о связи попадает в историю канала
+    let item = p.local_system("chan", "Связь с чатом потеряна", &s);
+    assert_eq!(first_msg(&[item]).kind, MessageKind::System);
+    assert_eq!(p.history("chan", 10).len(), 4);
+}

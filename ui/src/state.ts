@@ -71,7 +71,7 @@ export const loadBadges = (ch: string) => core.call("badges.list", { channel: ch
 export const [bans, setBans] = createStore<Record<string, boolean>>({});
 
 const NO_PROFILE: Profile = {
-  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {},
+  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {},
 };
 const NO_CHANNEL: ChannelInfo = {
   login: "", display_name: "…", live: false, title: null, category: null, viewers: null, started_at: null, unread: 0, mentions: 0,
@@ -112,6 +112,8 @@ boot();
 // потоки от ядра
 core.on("chat", (item) => {
   const ch = item.channel;
+  // подгрузились недавние сообщения: история канала перестроена целиком
+  if (item.type === "reloaded") { core.call("chat.history", { channel: ch, limit: 500 }).then((items) => setFeeds(ch, reconcile(items))); return; }
   setFeeds(produce((f) => { (f[ch] ??= []).push(item); }));
   const info = channels.find((c) => c.login === ch);
   if (ch !== ui.channel && item.type === "message" && (item as ChatMessage).kind !== "system" && !info?.muted) {

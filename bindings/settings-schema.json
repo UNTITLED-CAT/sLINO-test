@@ -55,6 +55,27 @@
             "unit": "сообщений"
           },
           "optional": false
+        },
+        {
+          "key": "history_on_join",
+          "label": "Подгружать недавние сообщения",
+          "hint": "При входе в канал: сообщения, написанные до запуска (сервис recent-messages)",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "history_limit",
+          "label": "Сколько недавних сообщений",
+          "hint": null,
+          "kind": {
+            "type": "int",
+            "min": 10,
+            "max": 800,
+            "unit": "сообщений"
+          },
+          "optional": false
         }
       ]
     },

@@ -34,6 +34,11 @@ pub struct Settings {
     pub self_highlight_color: String,
     /// Показывать бейджи.
     pub badges: bool,
+    /// Подгружать недавние сообщения при входе в канал (recent-messages).
+    pub history_on_join: bool,
+    /// Сколько недавних сообщений подгружать.
+    #[ts(type = "number")]
+    pub history_limit: usize,
 }
 
 impl Default for Settings {
@@ -49,6 +54,8 @@ impl Default for Settings {
             highlight_self: true,
             self_highlight_color: "#7f3f49".into(),
             badges: true,
+            history_on_join: true,
+            history_limit: 200,
         }
     }
 }

@@ -14,8 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use core_api::emotes::{EmoteIndex, EmoteSetLoaded};
 use core_api::pipeline::Pipeline;
 use core_api::{BoxFuture, Ctx, Module, Request};
+use mod_twitch_irc::conn::{ConnKind, ConnState};
 use mod_twitch_irc::parser::IrcMessage;
-use mod_twitch_irc::IrcLine;
+use mod_twitch_irc::{ConnectionChanged, HistoryLoaded, IrcLine};
 use mod_user::Account;
 use mod_user::Settings;
 use mod_user::{Profile, ProfileSwitched};
@@ -27,7 +28,7 @@ core_api::module! {
         name: "chat-pipeline",
         depends_on: ["user", "twitch-irc"],
         emits: [],
-        listens: ["irc.message", "profiles.switched", "emotes.set"],
+        listens: ["irc.message", "irc.history", "irc.connection", "profiles.switched", "emotes.set"],
         serves: ["chat.history"],
         calls: [],
         reads: ["settings", "profiles.active", "accounts.list"],
@@ -168,6 +169,60 @@ impl Processor {
         out
     }
 
+    /// Недавние сообщения канала: встают перед живыми (по времени), без повторов, помечены как история.
+    /// Возвращает один `Reloaded` — интерфейс перечитывает историю канала целиком.
+    pub fn handle_history(&mut self, channel: &str, lines: &[Arc<IrcMessage>], snap: &Snap) -> Vec<ChatItem> {
+        let ch = mod_user::normalize_channel(channel);
+        let live = self.history.remove(&ch).unwrap_or_default();
+        for l in lines {
+            self.handle(l.clone(), snap);
+        }
+        let mut merged: Vec<Arc<ChatMessage>> = self
+            .history
+            .remove(&ch)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|m| !live.iter().any(|x| x.id == m.id))
+            .map(|m| {
+                let mut c = (*m).clone();
+                c.flags.historic = true;
+                Arc::new(c)
+            })
+            .collect();
+        let cut = live.front().map(|m| m.timestamp).unwrap_or(i64::MAX);
+        merged.retain(|m| m.timestamp <= cut);
+        merged.extend(live);
+        let max = snap.settings.max_messages.max(1);
+        let skip = merged.len().saturating_sub(max);
+        self.history.insert(ch.clone(), merged.into_iter().skip(skip).collect());
+        vec![ChatItem::Reloaded { channel: ch }]
+    }
+
+    /// Системная строка без IRC (связь потеряна/восстановлена): в историю канала и в поток.
+    pub fn local_system(&mut self, channel: &str, text: &str, snap: &Snap) -> ChatItem {
+        self.local_id += 1;
+        let m = Arc::new(ChatMessage {
+            id: format!("local-{}", self.local_id),
+            channel: channel.to_string(),
+            timestamp: now_ms(),
+            kind: MessageKind::System,
+            author: Author::default(),
+            badges: vec![],
+            system_text: Some(text.to_string()),
+            text: String::new(),
+            fragments: vec![],
+            reply_to: None,
+            flags: Flags::default(),
+            highlight: None,
+        });
+        let h = self.history.entry(channel.to_string()).or_default();
+        h.push_back(m.clone());
+        while h.len() > snap.settings.max_messages.max(1) {
+            h.pop_front();
+        }
+        ChatItem::Message(m)
+    }
+
     fn mark_deleted(&mut self, channel: &str, pred: impl Fn(&ChatMessage) -> bool) {
         if let Some(h) = self.history.get_mut(channel) {
             for m in h.iter_mut() {
@@ -227,6 +282,8 @@ impl Module for ChatPipelineModule {
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             let mut last_written = 0u64;
             let mut last_write_at = std::time::Instant::now() - Duration::from_secs(1);
+            // Чтение было подключено и пропало: при восстановлении пишем в ленты.
+            let (mut was_connected, mut lost) = (false, false);
             loop {
                 tokio::select! {
                     env = ctx.recv() => {
@@ -245,6 +302,35 @@ impl Module for ChatPipelineModule {
                                 last_write_at = std::time::Instant::now();
                                 last_written = p.processed + p.dropped.values().sum::<u64>();
                                 ctx.write(METRICS_KEY, p.metrics());
+                            }
+                            continue;
+                        }
+                        if let Some(h) = env.event::<HistoryLoaded>() {
+                            let snap = snapshot(&ctx, &emotes);
+                            for item in p.handle_history(&h.channel, &h.lines, &snap) {
+                                sink.push(item);
+                            }
+                            continue;
+                        }
+                        if let Some(c) = env.event::<ConnectionChanged>() {
+                            if c.kind != ConnKind::Read {
+                                continue;
+                            }
+                            let text = match &c.state {
+                                ConnState::Connected if lost => Some("Связь с чатом восстановлена".to_string()),
+                                ConnState::Disconnected(why) if was_connected && !lost => Some(format!("Связь с чатом потеряна ({why}), переподключаюсь…")),
+                                _ => None,
+                            };
+                            match &c.state {
+                                ConnState::Connected => (was_connected, lost) = (true, false),
+                                ConnState::Disconnected(_) if was_connected => lost = true,
+                                _ => {}
+                            }
+                            if let Some(text) = text {
+                                let snap = snapshot(&ctx, &emotes);
+                                for ch in snap.profile.channels.clone() {
+                                    sink.push(p.local_system(&ch, &text, &snap));
+                                }
                             }
                             continue;
                         }

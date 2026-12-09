@@ -4,4 +4,4 @@ import type { ChatMessage } from "./ChatMessage";
 /**
  * Элемент потока "chat".
  */
-export type ChatItem = { "type": "message" } & ChatMessage | { "type": "deleted", channel: string, id: string, } | { "type": "cleared", channel: string, login: string | null, };
+export type ChatItem = { "type": "message" } & ChatMessage | { "type": "deleted", channel: string, id: string, } | { "type": "cleared", channel: string, login: string | null, } | { "type": "reloaded", channel: string, };

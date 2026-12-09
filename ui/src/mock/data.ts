@@ -19,6 +19,7 @@ export const SELF_LOGIN = "bobrito";
 export const settings: Settings = {
   timestamps: true, timestamp_format: "%H:%M", colors: true, colorize_nicknames: true, links: true,
   max_messages: 500, max_highlight_colors: 3, highlight_self: true, self_highlight_color: "#ff4d6d", badges: true,
+  history_on_join: true, history_limit: 200,
 };
 
 export const profiles: Profile[] = [
@@ -31,11 +32,11 @@ export const profiles: Profile[] = [
         condition: { not: { any: [{ author: ["nightbot"] }, { is_reply: true }] } } },
       { pattern: "баг(и|ов)?", color: "#2bd47d", alert: false, sound: false, regex: true, case_sensitive: false },
     ],
-    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {},
+    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {}, anonymous: false, channel_meta: {},
   },
   {
     name: "Модерка", account: "99000111", channels: ["slino_dev"], active_channel: "slino_dev",
-    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {},
+    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {},
   },
 ];
 
@@ -103,7 +104,7 @@ const T0 = Date.UTC(2026, 11, 9, 11, 40);
 
 type MsgOpts = {
   badges?: string[]; kind?: MessageKind; system_text?: string; reply?: ChatMessage; replyTo?: ReplyTo;
-  first?: boolean; deleted?: boolean; channel?: string; at?: number;
+  first?: boolean; deleted?: boolean; historic?: boolean; channel?: string; at?: number;
 };
 
 export function makeMessage(author: Author, text: string, o: MsgOpts = {}): ChatMessage {
@@ -124,7 +125,7 @@ export function makeMessage(author: Author, text: string, o: MsgOpts = {}): Chat
     reply_to,
     flags: {
       highlighted: false, first_message: !!o.first, from_self: author.login === SELF_LOGIN,
-      mentions_self, deleted: !!o.deleted,
+      mentions_self, deleted: !!o.deleted, historic: !!o.historic,
     },
     highlight: highlightFor(text, profiles[0], mentions_self),
   };

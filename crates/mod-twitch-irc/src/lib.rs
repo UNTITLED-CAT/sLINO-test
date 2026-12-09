@@ -2,6 +2,7 @@
 //! Переключение профиля не рвёт чтение: каналы прошлого профиля выходят, нового — входят.
 
 pub mod conn;
+pub mod history;
 pub mod parser;
 pub mod ratelimit;
 
@@ -21,11 +22,11 @@ core_api::module! {
     static MANIFEST = {
         name: "twitch-irc",
         depends_on: ["user"],
-        emits: ["irc.message", "irc.connection", "irc.room", "irc.roomstate", "irc.self_state"],
+        emits: ["irc.message", "irc.history", "irc.connection", "irc.room", "irc.roomstate", "irc.self_state"],
         listens: ["profiles.switched", "profiles.changed"],
         serves: ["irc.send"],
         calls: ["accounts.get_token"],
-        reads: ["profiles.active"],
+        reads: ["profiles.active", "settings"],
         writes: [],
         streams: [],
     }
@@ -39,6 +40,16 @@ pub struct IrcLine {
 }
 impl Event for IrcLine {
     const NAME: &'static str = "irc.message";
+}
+
+/// Недавние сообщения канала, загруженные при входе (старые первыми). Помечены как история.
+#[derive(Debug, Clone)]
+pub struct HistoryLoaded {
+    pub channel: String,
+    pub lines: Vec<Arc<IrcMessage>>,
+}
+impl Event for HistoryLoaded {
+    const NAME: &'static str = "irc.history";
 }
 
 #[derive(Debug, Clone)]
@@ -130,11 +141,16 @@ pub fn parse_self_state(m: &IrcMessage) -> Option<SelfState> {
 
 pub struct TwitchIrcModule {
     pub url: String,
+    /// Адрес сервиса недавних сообщений; `None` — не подгружать вовсе.
+    pub recent: Option<String>,
 }
 
 impl TwitchIrcModule {
     pub fn new() -> Self {
-        Self { url: std::env::var("SLINO_IRC_URL").unwrap_or_else(|_| conn::DEFAULT_URL.into()) }
+        Self {
+            url: std::env::var("SLINO_IRC_URL").unwrap_or_else(|_| conn::DEFAULT_URL.into()),
+            recent: Some(std::env::var("SLINO_RECENT_URL").unwrap_or_else(|_| history::DEFAULT_URL.into())),
+        }
     }
 }
 
@@ -153,6 +169,8 @@ struct Write {
 
 struct St {
     url: String,
+    recent: Option<String>,
+    settings: Arc<mod_user::Settings>,
     events_tx: mpsc::UnboundedSender<ConnEvent>,
     read: mpsc::UnboundedSender<ConnCmd>,
     write: Option<Write>,
@@ -192,9 +210,16 @@ impl St {
             self.self_states.remove(&c);
         }
         for c in join {
+            self.fetch_history(&c);
             let _ = self.read.send(ConnCmd::Join(c));
         }
         self.channels = new.to_vec();
+    }
+
+    fn fetch_history(&self, channel: &str) {
+        if let (Some(url), true) = (&self.recent, self.settings.history_on_join) {
+            history::spawn(url.clone(), channel.to_string(), self.settings.history_limit, self.events_tx.clone());
+        }
     }
 
     fn send(&mut self, req: &SendMessage) -> Result<(), String> {
@@ -230,8 +255,11 @@ impl Module for TwitchIrcModule {
             let profile = ctx.read::<Profile>(mod_user::keys::PROFILE).map(|p| (*p).clone()).unwrap_or_default();
             let read =
                 conn::spawn(ConnConfig { url: self.url.clone(), kind: ConnKind::Read, login: None, channels: profile.channels.clone() }, events_tx.clone());
+            let settings = ctx.read::<mod_user::Settings>(mod_user::keys::SETTINGS).unwrap_or_default();
             let mut st = St {
                 url: self.url.clone(),
+                recent: self.recent.clone(),
+                settings,
                 events_tx,
                 read,
                 write: None,
@@ -239,6 +267,9 @@ impl Module for TwitchIrcModule {
                 self_states: HashMap::new(),
                 limiter: SendLimiter::default(),
             };
+            for c in &profile.channels {
+                st.fetch_history(c);
+            }
             st.set_account(&ctx, profile.chat_account()).await;
 
             loop {
@@ -263,6 +294,9 @@ impl Module for TwitchIrcModule {
 }
 
 async fn handle_env(st: &mut St, ctx: &Ctx, env: Envelope) {
+    if let Some(s) = ctx.read::<mod_user::Settings>(mod_user::keys::SETTINGS) {
+        st.settings = s;
+    }
     if let Some(e) = env.event::<ProfileSwitched>() {
         let new = e.new.clone();
         st.sync_channels(&new.channels);
@@ -282,6 +316,11 @@ async fn handle_env(st: &mut St, ctx: &Ctx, env: Envelope) {
 
 fn handle_conn(st: &mut St, ctx: &Ctx, ev: ConnEvent) {
     match ev {
+        ConnEvent::History(channel, lines) => {
+            if st.channels.contains(&channel) && !lines.is_empty() {
+                ctx.emit(HistoryLoaded { channel, lines: lines.into_iter().map(Arc::new).collect() });
+            }
+        }
         ConnEvent::State(kind, state) => {
             let login = if kind == ConnKind::Write {
                 if let Some(w) = st.write.as_mut() {

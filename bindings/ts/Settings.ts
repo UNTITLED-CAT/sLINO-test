@@ -40,4 +40,12 @@ self_highlight_color: string,
 /**
  * Показывать бейджи.
  */
-badges: boolean, };
+badges: boolean, 
+/**
+ * Подгружать недавние сообщения при входе в канал (recent-messages).
+ */
+history_on_join: boolean, 
+/**
+ * Сколько недавних сообщений подгружать.
+ */
+history_limit: number, };

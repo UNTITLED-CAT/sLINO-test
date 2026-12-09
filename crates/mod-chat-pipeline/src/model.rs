@@ -75,6 +75,8 @@ pub struct Flags {
     pub from_self: bool,
     pub mentions_self: bool,
     pub deleted: bool,
+    /// Из недавних сообщений (написано до входа в канал): без уведомлений, приглушено.
+    pub historic: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default, TS)]
@@ -124,5 +126,9 @@ pub enum ChatItem {
     Cleared {
         channel: String,
         login: Option<String>,
+    },
+    /// История канала изменилась целиком (подгружены недавние сообщения): перечитать chat.history.
+    Reloaded {
+        channel: String,
     },
 }

@@ -21,6 +21,9 @@ pub fn schema() -> SettingsSchema {
                     Field::new("badges", "Показывать бейджи", K::Bool),
                     Field::new("colorize_nicknames", "Цветные ники", K::Bool).hint("Если у пользователя нет своего цвета — цвет из палитры Twitch"),
                     Field::new("max_messages", "Сообщений в памяти на канал", K::int(100, 10_000, "сообщений")),
+                    Field::new("history_on_join", "Подгружать недавние сообщения", K::Bool)
+                        .hint("При входе в канал: сообщения, написанные до запуска (сервис recent-messages)"),
+                    Field::new("history_limit", "Сколько недавних сообщений", K::int(10, 800, "сообщений")),
                 ],
             ),
             Section::new(

@@ -12,6 +12,7 @@ serde_json.workspace = true
 anyhow.workspace = true
 futures-util.workspace = true
 tokio-tungstenite.workspace = true
+reqwest.workspace = true
 
 [dev-dependencies]
 core-runtime.workspace = true

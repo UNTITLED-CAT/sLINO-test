@@ -208,7 +208,7 @@ Object.assign(handlers, {
     name = name.trim();
     if (!name) return err("пустое имя");
     if (profiles.some((p) => p.name === name)) return err(`профиль «${name}» уже есть`);
-    profiles.push({ name, account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {} });
+    profiles.push({ name, account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {} });
     return ok(null);
   },
   "profiles.copy": ({ from, name }: { from: string; name: string }) => {

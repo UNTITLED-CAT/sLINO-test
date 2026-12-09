@@ -118,6 +118,11 @@ const results = [];
     const k = await ev(() => document.querySelectorAll(".emote-cell").length);
     assert(k > 0, "пусто"); return k;
   });
+  await step("недавние сообщения подгружены и приглушены", async () => {
+    await p.keyboard.press("Escape");
+    const s = await ev(() => ({ k: document.querySelectorAll(".line.historic").length, t: document.querySelector(".line.historic")?.innerText }));
+    assert(s.k > 0, "нет строк истории"); return s.k + ": " + (s.t || "").replace(/\s+/g, " ").slice(0, 40);
+  });
   console.log(results.join("\n"));
   console.log("ошибки страницы:\n" + [...new Set(errs)].join("\n"));
   await b.close();

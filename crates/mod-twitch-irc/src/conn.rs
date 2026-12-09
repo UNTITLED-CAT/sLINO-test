@@ -56,6 +56,8 @@ pub enum ConnCmd {
 pub enum ConnEvent {
     State(ConnKind, ConnState),
     Line(ConnKind, IrcMessage),
+    /// Недавние сообщения канала (recent-messages), старые первыми.
+    History(String, Vec<IrcMessage>),
 }
 
 pub fn anon_nick() -> String {

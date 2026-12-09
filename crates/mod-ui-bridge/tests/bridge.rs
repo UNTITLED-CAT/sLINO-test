@@ -125,7 +125,7 @@ async fn ui_bridge_on_real_core() {
     let dead = "http://127.0.0.1:9".to_string();
     let rt = Builder::new(dir.clone())
         .module(UserModule { validator: Arc::new(NoValidator), store: Some(Arc::new(MemoryStore::default())) })
-        .module(TwitchIrcModule { url })
+        .module(TwitchIrcModule { url, recent: None })
         .module(EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]))
         .module(mod_twitch_api::TwitchApiModule::with(helix))
         .module(mod_chat_pipeline::ChatPipelineModule)

@@ -139,7 +139,7 @@ async fn cli_end_to_end() {
     let tokens = Arc::new(MemoryStore::default());
     let deps = slino_cli::Deps {
         user: UserModule { validator: Arc::new(NoValidator), store: Some(tokens.clone()) },
-        irc: TwitchIrcModule { url },
+        irc: TwitchIrcModule { url, recent: None },
         emotes: EmotesModule::with(vec![
             Arc::new(SevenTv { api: "http://127.0.0.1:9".into() }),
             Arc::new(Bttv { api: bttv_url }),

@@ -58,7 +58,13 @@ export function Fragments(props: { fragments: Fragment[] }) {
   );
 }
 
-const hhmm = (t: number) => new Date(t).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" });
+/** Время сообщения по местному часовому поясу и формату из настроек (%H %M %S, как strftime). */
+const hhmm = (t: number) => {
+  const d = new Date(t), two = (n: number) => String(n).padStart(2, "0");
+  const f = appSettings.v?.timestamp_format || "%H:%M";
+  return f.replace(/%([HMSd%m])/g, (_, k) => k === "H" ? two(d.getHours()) : k === "M" ? two(d.getMinutes()) : k === "S" ? two(d.getSeconds())
+    : k === "d" ? two(d.getDate()) : k === "m" ? two(d.getMonth() + 1) : "%");
+};
 
 /** Строка в стиле Chatterino: время, бейджи, ник: текст. Без пузырей и аватарок. */
 export function Message(props: { m: ChatMessage; alt: boolean; focused: boolean; compact?: boolean }) {
@@ -78,7 +84,7 @@ export function Message(props: { m: ChatMessage; alt: boolean; focused: boolean;
       class="line"
       data-id={m().id}
       data-mark={stripes()[0] ?? (m().flags.first_message ? "#2bd47d" : undefined)}
-      classList={{ focused: props.focused, alt: props.alt, system: isSystem(), deleted: m().flags.deleted, striped: stripes().length > 0 }}
+      classList={{ focused: props.focused, alt: props.alt, system: isSystem(), deleted: m().flags.deleted, historic: !!m().flags.historic, striped: stripes().length > 0 }}
       style={{ background: bg() }}
       onContextMenu={(e) => {
         if (props.compact || isSystem()) return;
