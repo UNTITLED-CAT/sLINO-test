@@ -1,11 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Окна sLINO: команды ядра, отдельные окна (настройки, карточка, тред, чат), перетаскивание, свернуть/закрыть",
+  "description": "Окна sLINO: команды ядра, отдельные окна (настройки, карточка, тред, чат), перетаскивание, свернуть/закрыть, ссылки во внешнем браузере",
   "windows": ["*"],
   "permissions": [
     "core:default",
     "window-state:default",
+    "opener:default",
     "core:webview:allow-create-webview-window",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",

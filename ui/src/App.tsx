@@ -2,6 +2,7 @@ import { For } from "solid-js";
 import { pending, play, rules, setLive, setScene, setUi, signal, simulate, stop, ui } from "./state";
 import { ChatWindow } from "./components/Window";
 import { SignalIcon } from "./components/Icon";
+import type { Signal } from "./types/needed";
 import { SIGNAL_INFO } from "./components/Window";
 import { conditionText } from "./condition";
 import { isApp, view } from "./core/tauri";
@@ -148,8 +149,8 @@ export function App() {
             <For each={rules}>
               {(r) => (
                 <li>
-                  <span style={{ color: SIGNAL_INFO[r.signal].color }}><SignalIcon signal={r.signal} size={14} /></span>
-                  <div><b>{r.name}</b><code>{r.channels === "all" ? "все отмеченные" : r.channels.join(", ")}: {conditionText(r.when)}</code></div>
+                  <span style={{ color: SIGNAL_INFO[r.signal as Signal].color }}><SignalIcon signal={r.signal as Signal} size={14} /></span>
+                  <div><b>{r.name}</b><code>{r.channels.length ? r.channels.join(", ") : "все отмеченные"}: {r.when ? conditionText(r.when as any) : "любое сообщение"}</code></div>
                 </li>
               )}
             </For>

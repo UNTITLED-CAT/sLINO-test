@@ -350,3 +350,34 @@ fn recent_messages_go_before_live_without_duplicates() {
     assert_eq!(first_msg(&[item]).kind, MessageKind::System);
     assert_eq!(p.history("chan", 10).len(), 4);
 }
+
+#[test]
+fn watch_rules_scope_condition_cooldown() {
+    use mod_user::{ChannelMeta, Condition, WatchRule};
+    let mut profile = Profile::named("p");
+    profile.watch_rules = vec![
+        WatchRule {
+            name: "розыгрыш".into(),
+            channels: vec!["chan".into()],
+            when: Some(Condition::TextContains("розыгрыш".into())),
+            signal: "ping".into(),
+            ..Default::default()
+        },
+        WatchRule { name: "отмеченные".into(), cooldown_seconds: 0, ..Default::default() },
+    ];
+    profile.channel_meta.insert("eye".into(), ChannelMeta { watched: true, ..Default::default() });
+    let s = snap(profile, Some("bobr"));
+    let mut p = Processor::new();
+    let hit = |p: &mut Processor, ch: &str, ts: i64, text: &str| {
+        first_msg(&p.handle(line(&format!("@id=x{ts};tmi-sent-ts={ts} :al!a@a PRIVMSG #{ch} :{text}")), &s)).watch.clone().map(|w| (w.rule, w.signal))
+    };
+    assert_eq!(hit(&mut p, "chan", 1_000, "РОЗЫГРЫШ!"), Some(("розыгрыш".into(), "ping".into())));
+    assert_eq!(hit(&mut p, "chan", 30_000, "розыгрыш снова"), None, "пауза 60 с");
+    assert_eq!(hit(&mut p, "chan", 62_000, "розыгрыш снова"), Some(("розыгрыш".into(), "ping".into())));
+    assert_eq!(hit(&mut p, "chan", 70_000, "просто текст"), None, "условие");
+    assert_eq!(hit(&mut p, "other", 1_000, "розыгрыш"), None, "канал не в правиле и не отмечен");
+    assert_eq!(hit(&mut p, "eye", 1_000, "что угодно"), Some(("отмеченные".into(), "activity".into())));
+    // история не зажигает уведомлений
+    let m = first_msg(&p.handle(line("@historical=1;id=h;tmi-sent-ts=90000 :al!a@a PRIVMSG #chan :розыгрыш"), &s));
+    assert!(m.watch.is_none());
+}

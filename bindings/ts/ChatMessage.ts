@@ -6,6 +6,7 @@ import type { Fragment } from "./Fragment";
 import type { Highlight } from "./Highlight";
 import type { MessageKind } from "./MessageKind";
 import type { ReplyTo } from "./ReplyTo";
+import type { WatchHit } from "./WatchHit";
 
 export type ChatMessage = { id: string, channel: string, 
 /**
@@ -15,4 +16,8 @@ timestamp: number, kind: MessageKind, author: Author, badges: Array<Badge>,
 /**
  * Текст системной части (USERNOTICE system-msg, NOTICE, таймаут).
  */
-system_text: string | null, text: string, fragments: Array<Fragment>, reply_to: ReplyTo | null, flags: Flags, highlight: Highlight | null, };
+system_text: string | null, text: string, fragments: Array<Fragment>, reply_to: ReplyTo | null, flags: Flags, highlight: Highlight | null, 
+/**
+ * Сработало правило уведомлений профиля.
+ */
+watch: WatchHit | null, };

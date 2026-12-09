@@ -56,6 +56,7 @@ fn msg() -> ChatMessage {
         reply_to: None,
         flags: Flags::default(),
         highlight: Some(Highlight { colors: vec!["#ff0000".into(), "#00ff00".into()], ..Default::default() }),
+        watch: None,
     }
 }
 

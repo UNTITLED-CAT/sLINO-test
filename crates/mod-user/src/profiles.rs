@@ -61,6 +61,30 @@ pub enum Condition {
     IsReply(bool),
 }
 
+/// Правило наблюдения за чатами: сработало — загорается □ (активность) или ▷ (пинг).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
+#[serde(default)]
+pub struct WatchRule {
+    pub name: String,
+    /// Каналы; пусто — все отмеченные (👁) каналы профиля.
+    pub channels: Vec<String>,
+    /// Условие над сообщением; нет — любое сообщение.
+    #[ts(optional)]
+    pub when: Option<Condition>,
+    /// `activity` (□) или `ping` (▷).
+    pub signal: String,
+    pub enabled: bool,
+    /// Не чаще, чем раз в N секунд (0 — без ограничения).
+    pub cooldown_seconds: u32,
+}
+
+impl Default for WatchRule {
+    fn default() -> Self {
+        Self { name: String::new(), channels: vec![], when: None, signal: "activity".into(), enabled: true, cooldown_seconds: 60 }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
 #[ts(export)]
 #[serde(default)]
@@ -83,6 +107,8 @@ pub struct Profile {
     pub anonymous: bool,
     /// Свои настройки каналов: имя в списке, заглушение, отслеживание, оповещение о стриме.
     pub channel_meta: BTreeMap<String, ChannelMeta>,
+    /// Правила уведомлений □/▷ по условиям.
+    pub watch_rules: Vec<WatchRule>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
@@ -318,7 +344,7 @@ pub fn apply(p: &mut Profile, e: Edit) -> Result<(), String> {
 
 /// Ключи профиля, которые можно менять целиком через `profiles.set` (они же описаны в схеме).
 /// Имя, аккаунт и каналы меняются своими запросами: там есть побочные действия (JOIN/PART).
-pub const SETTABLE_KEYS: [&str; 4] = ["highlights", "ignored_users", "ignored_phrases", "user_colors"];
+pub const SETTABLE_KEYS: [&str; 5] = ["highlights", "ignored_users", "ignored_phrases", "user_colors", "watch_rules"];
 
 impl Profile {
     /// Заменить одно поле значением из JSON (как прислал интерфейс по схеме) с проверкой.
@@ -328,7 +354,19 @@ impl Profile {
         }
         let mut obj = serde_json::to_value(self).map_err(|e| e.to_string())?;
         obj.as_object_mut().unwrap().insert(key.into(), value);
-        let next: Profile = serde_json::from_value(obj).map_err(|e| format!("неверное значение для {key}: {e}"))?;
+        let mut next: Profile = serde_json::from_value(obj).map_err(|e| format!("неверное значение для {key}: {e}"))?;
+        for r in next.watch_rules.iter_mut() {
+            r.name = r.name.trim().to_string();
+            r.channels = r.channels.iter().map(|c| normalize_channel(c)).filter(|c| !c.is_empty()).collect();
+        }
+        for (i, r) in next.watch_rules.iter().enumerate() {
+            if r.name.is_empty() {
+                return Err(format!("у правила уведомлений №{} нет названия", i + 1));
+            }
+            if r.signal != "activity" && r.signal != "ping" {
+                return Err(format!("правило «{}»: сигнал должен быть activity или ping", r.name));
+            }
+        }
         for h in &next.highlights {
             if h.pattern.trim().is_empty() {
                 return Err("пустой шаблон хайлайта".into());

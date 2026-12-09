@@ -20,15 +20,8 @@ export type Condition =
   | { rate_over: { messages: number; per_seconds: number } }  // чат «оживился»
   | { cooldown_seconds: number };        // не чаще, чем раз в N секунд
 
-/** Правило наблюдения за чатами: когда сработало, зажигается □ (или △). */
-export type WatchRule = {
-  id: string;
-  name: string;
-  channels: string[] | "all";
-  when: Condition;
-  signal: "activity" | "ping";
-  enabled: boolean;
-};
+/** Правило наблюдения за чатами: теперь в ядре (Profile.watch_rules). */
+export type { WatchRule } from "./WatchRule";
 
 /** Сработавшее уведомление: клик по индикатору ведёт в этот чат к этому сообщению. */
 export type NotifyEvent = {

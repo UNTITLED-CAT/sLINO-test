@@ -87,6 +87,10 @@ pub struct Field {
     pub kind: FieldKind,
     /// Можно не заполнять (в таблице — ячейка может быть пустой).
     pub optional: bool,
+    /// Значение для новой строки таблицы (иначе интерфейс берёт пустое по виду поля).
+    #[ts(type = "unknown")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -112,7 +116,11 @@ pub const SCHEMA_VERSION: u32 = 1;
 
 impl Field {
     pub fn new(key: &str, label: &str, kind: FieldKind) -> Self {
-        Self { key: key.into(), label: label.into(), hint: None, kind, optional: false }
+        Self { key: key.into(), label: label.into(), hint: None, kind, optional: false, default: None }
+    }
+    pub fn default(mut self, v: serde_json::Value) -> Self {
+        self.default = Some(v);
+        self
     }
     pub fn hint(mut self, h: &str) -> Self {
         self.hint = Some(h.into());

@@ -62,6 +62,9 @@ pub struct Processor {
     local_id: u64,
     pub processed: u64,
     pub dropped: HashMap<&'static str, u64>,
+    regex: rules::RegexCache,
+    /// Правило → когда сработало последний раз (мс).
+    fired: HashMap<String, i64>,
 }
 
 impl Default for Processor {
@@ -72,7 +75,15 @@ impl Default for Processor {
 
 impl Processor {
     pub fn new() -> Self {
-        Self { pipeline: Pipeline::build(steps::all_steps()), history: HashMap::new(), local_id: 0, processed: 0, dropped: HashMap::new() }
+        Self {
+            pipeline: Pipeline::build(steps::all_steps()),
+            history: HashMap::new(),
+            local_id: 0,
+            processed: 0,
+            dropped: HashMap::new(),
+            regex: Default::default(),
+            fired: HashMap::new(),
+        }
     }
 
     fn blank(&mut self, irc: &IrcMessage, kind: MessageKind) -> ChatMessage {
@@ -93,6 +104,7 @@ impl Processor {
             reply_to: None,
             flags: Flags::default(),
             highlight: None,
+            watch: None,
         }
     }
 
@@ -155,6 +167,9 @@ impl Processor {
         match self.pipeline.run(&mut draft, snap) {
             Ok(()) => {
                 self.processed += 1;
+                if draft.irc.tag("historical") != Some("1") {
+                    draft.msg.watch = self.watch(&draft.msg, snap);
+                }
                 let m = Arc::new(draft.msg);
                 let max = snap.settings.max_messages.max(1);
                 let h = self.history.entry(m.channel.clone()).or_default();
@@ -167,6 +182,29 @@ impl Processor {
             Err((_, reason)) => *self.dropped.entry(reason).or_default() += 1,
         }
         out
+    }
+
+    /// Правила уведомлений профиля: первое подходящее (с учётом паузы между срабатываниями).
+    fn watch(&mut self, m: &ChatMessage, snap: &Snap) -> Option<WatchHit> {
+        if m.kind == MessageKind::System || m.flags.from_self {
+            return None;
+        }
+        let p = &snap.profile;
+        let watched = p.channel_meta.get(&m.channel).is_some_and(|c| c.watched);
+        for r in p.watch_rules.iter().filter(|r| r.enabled) {
+            let in_scope = if r.channels.is_empty() { watched } else { r.channels.contains(&m.channel) };
+            if !in_scope || !r.when.as_ref().is_none_or(|c| rules::eval(c, m, &self.regex)) {
+                continue;
+            }
+            let key = format!("{}\u{0}{}", r.name, m.channel);
+            let last = self.fired.get(&key).copied().unwrap_or(i64::MIN / 2);
+            if m.timestamp - last < r.cooldown_seconds as i64 * 1000 {
+                continue;
+            }
+            self.fired.insert(key, m.timestamp);
+            return Some(WatchHit { rule: r.name.clone(), signal: r.signal.clone() });
+        }
+        None
     }
 
     /// Недавние сообщения канала: встают перед живыми (по времени), без повторов, помечены как история.
@@ -214,6 +252,7 @@ impl Processor {
             reply_to: None,
             flags: Flags::default(),
             highlight: None,
+            watch: None,
         });
         let h = self.history.entry(channel.to_string()).or_default();
         h.push_back(m.clone());

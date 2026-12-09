@@ -123,6 +123,30 @@ const results = [];
     const s = await ev(() => ({ k: document.querySelectorAll(".line.historic").length, t: document.querySelector(".line.historic")?.innerText }));
     assert(s.k > 0, "нет строк истории"); return s.k + ": " + (s.t || "").replace(/\s+/g, " ").slice(0, 40);
   });
+  await step("⋮ «Отслеживать чат» переключается и сохраняется в ядре", async () => {
+    await p.click('[title="Меню канала"]');
+    await p.waitForTimeout(400);
+    const row = p.locator(".more-panel .menu-row", { hasText: "Отслеживать чат" });
+    const before = await row.locator(".toggle").getAttribute("class");
+    await row.click();
+    await p.waitForTimeout(800);
+    const after = await row.locator(".toggle").getAttribute("class");
+    const core = await ev(() => window.__slinoDev.calls.filter((c) => c === "core_call:channels.update").length);
+    assert(before !== after, "не переключилось: " + before + " → " + after);
+    await p.keyboard.press("Escape");
+    return `${before} → ${after}, channels.update: ${core}`;
+  });
+  await step("правило уведомлений □ сработало (gamma отмечен, «вопрос в чате»)", async () => {
+    // открытый чат помечает свои уведомления прочитанными — уходим в alpha и ждём правило в отмеченных beta/gamma
+    await p.click(".channel-select"); await p.waitForTimeout(300);
+    await p.locator(".ch-row", { hasText: "alpha" }).first().click(); await p.waitForTimeout(300);
+    let r = 0;
+    for (let t = 0; t < 30 && !r; t++) {
+      await p.waitForTimeout(500);
+      r = await ev(async () => (await window.__TAURI_INTERNALS__.invoke("core_call", { name: "notify.pending", args: {} })).filter((e) => e.rule === "вопрос в чате").length);
+    }
+    assert(r > 0, "нет событий правила за 15 с"); return "событий: " + r;
+  });
   console.log(results.join("\n"));
   console.log("ошибки страницы:\n" + [...new Set(errs)].join("\n"));
   await b.close();

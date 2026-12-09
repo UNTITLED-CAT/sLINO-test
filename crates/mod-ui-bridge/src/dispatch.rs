@@ -52,11 +52,13 @@ pub const IMPLEMENTED: &[&str] = &[
     "channels.search",
     "mod.action",
     "irc.rejoin",
+    "notify.rules",
 ];
 
 /// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
-pub const STUBBED: &[&str] =
-    &["pins.get", "emotes.list", "notify.pending", "notify.rules", "notify.mark_seen", "channels.search", "channels.mark_read", "channels.update"];
+/// pins.get: закреп Twitch не входит в релиз (официального API нет) — интерфейс показывает свой закреп или данные стрима.
+/// channels.mark_read: счётчики непрочитанного живут в интерфейсе.
+pub const STUBBED: &[&str] = &["pins.get", "channels.mark_read"];
 
 /// Есть в макете, но ядро пока не умеет: вызов даёт понятную ошибку.
 pub const NOT_YET: &[&str] = &[];
@@ -370,7 +372,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             let room = sh.badges.lock().unwrap().room_of.get(&norm_channel(&channel)).cloned();
             Ok(crate::emote_sets(sh, room.as_deref()))
         }
-        "notify.rules" => Ok(json!([])),
+        "notify.rules" => Ok(json!(c.read::<Profile>(mod_user::keys::PROFILE).map(|p| p.watch_rules.clone()).unwrap_or_default())),
         "channels.update" => {
             #[derive(serde::Deserialize)]
             struct A {

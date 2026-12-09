@@ -32,11 +32,11 @@ export const profiles: Profile[] = [
         condition: { not: { any: [{ author: ["nightbot"] }, { is_reply: true }] } } },
       { pattern: "баг(и|ов)?", color: "#2bd47d", alert: false, sound: false, regex: true, case_sensitive: false },
     ],
-    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {}, anonymous: false, channel_meta: {},
+    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
   },
   {
     name: "Модерка", account: "99000111", channels: ["slino_dev"], active_channel: "slino_dev",
-    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {},
+    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
   },
 ];
 
@@ -113,6 +113,7 @@ export function makeMessage(author: Author, text: string, o: MsgOpts = {}): Chat
     : null);
   const mentions_self = new RegExp(`@${SELF_LOGIN}\\b`, "i").test(text) || (reply_to?.login === SELF_LOGIN && author.login !== SELF_LOGIN);
   return {
+    watch: null,
     id: "m" + ++seq,
     channel: o.channel ?? "meowkalka",
     timestamp: o.at ?? T0 + seq * 23_000,
@@ -214,13 +215,8 @@ export const pins: Record<string, PinnedMessage> = {
 
 /** Правила наблюдения (что зажигает □ и △). Пример того, как могут выглядеть «полноценные» условия. */
 export const watchRules: WatchRule[] = [
-  { id: "w1", name: "Упоминание или ответ мне", channels: "all", signal: "ping", enabled: true,
-    when: { any: [{ text_regex: "@bobrito\\b" }, { highlight: "мой ник" }] } },
-  { id: "w2", name: "Стример пишет в чат", channels: ["slino_dev", "manul_live"], signal: "activity", enabled: true,
-    when: { all: [{ author_role: "broadcaster" }, { cooldown_seconds: 300 }] } },
-  { id: "w3", name: "Начался стрим", channels: "all", signal: "activity", enabled: true, when: { stream: "online" } },
-  { id: "w4", name: "Чат оживился", channels: ["meowkalka"], signal: "activity", enabled: true,
-    when: { all: [{ rate_over: { messages: 30, per_seconds: 60 } }, { not: { author: ["spam_bot_9000"] } }] } },
-  { id: "w5", name: "Розыгрыш от модера", channels: "all", signal: "ping", enabled: true,
+  { name: "Розыгрыш от модера", channels: [], signal: "ping", enabled: true, cooldown_seconds: 60,
     when: { all: [{ any: [{ author_role: "moderator" }, { author_role: "broadcaster" }] }, { text_contains: "розыгрыш" }] } },
+  { name: "Стример пишет в чат", channels: ["slino_dev", "manul_live"], signal: "activity", enabled: true, cooldown_seconds: 300,
+    when: { author_role: "broadcaster" } },
 ];

@@ -64,3 +64,18 @@ function parse(): View {
 /** Что показывает это окно. */
 export const view: View = isApp ? parse() : { kind: "main" };
 
+
+/** Открыть ссылку во внешнем браузере (в окне приложения window.open не работает). */
+export function openUrl(url: string) {
+  if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+  if (isApp) invoke("plugin:opener|open_url", { url }).catch((e) => console.warn("[sLINO] ссылка:", e));
+  else openUrl(url);
+}
+
+// Ссылки <a href> в окне приложения уводят во внешний браузер.
+if (isApp) {
+  document.addEventListener("click", (e) => {
+    const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+    if (a && /^https?:/i.test(a.href)) { e.preventDefault(); openUrl(a.href); }
+  }, true);
+}

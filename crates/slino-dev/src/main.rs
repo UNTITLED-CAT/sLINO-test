@@ -268,10 +268,15 @@ async fn main() -> anyhow::Result<()> {
     let active = h.call("profiles.active", json!({})).await.map_err(anyhow::Error::msg)?["name"].as_str().unwrap_or("default").to_string();
     h.call("accounts.add_login_string", json!({ "text": "username=bobr;user_id=777;client_id=dev;oauth_token=devtoken" })).await.map_err(anyhow::Error::msg)?;
     h.call("profiles.set_account", json!({ "profile": active, "account": "777" })).await.map_err(anyhow::Error::msg)?;
-    h.call("profiles.set", json!({ "key": "highlights", "value": r##"[{"pattern":"бобр","color":"#7f3f49"}]"## })).await.map_err(anyhow::Error::msg)?;
+    h.call("profiles.set", json!({ "key": "highlights", "value": r##"[{"pattern":"бобр","color":"#7f3f49","alert":true}]"## }))
+        .await
+        .map_err(anyhow::Error::msg)?;
     for (ch, _) in CHANNELS {
         h.call("profiles.channels.add", json!({ "profile": active, "channel": ch, "index": null })).await.map_err(anyhow::Error::msg)?;
     }
+    let rules = r##"[{"name":"вопрос в чате","channels":[],"when":{"text_contains":"?"},"signal":"activity","enabled":true,"cooldown_seconds":30}]"##;
+    h.call("profiles.set", json!({ "key": "watch_rules", "value": rules })).await.map_err(anyhow::Error::msg)?;
+    h.call("channels.update", json!({ "channel": "gamma", "patch": { "watched": true } })).await.map_err(anyhow::Error::msg)?;
     h.call("profiles.create", json!({ "name": "второй" })).await.map_err(anyhow::Error::msg)?;
 
     let ui_listener = TcpListener::bind(("127.0.0.1", port)).await?;

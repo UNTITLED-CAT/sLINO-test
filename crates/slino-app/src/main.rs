@@ -29,6 +29,7 @@ fn main() {
     tauri::Builder::default()
         // размер и место окон между запусками (в т.ч. отдельных окон настроек, карточки, чатов)
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data = slino_cli::default_data_dir();
             let (ui, handle) = UiBridge::new();

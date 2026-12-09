@@ -4,6 +4,7 @@
 // В Tauri это будет отдельное окно без рамки (или нативное меню) по экранным координатам курсора.
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { openUrl } from "../core/tauri";
 import {
   channelInfo, channelName, core, currentChannel, currentProfile, findMessage, insertText, isBanned, moveChannel, openChannel,
   removeChannel, popout, setOwnPin, replyCount, replyTo, setUi, threadRoot, toast, toggleBan, ui, updateChannel,
@@ -66,7 +67,7 @@ export function ContextMenu() {
       { label: "Копировать текст", key: "Ctrl+C", run: () => copy(msg.text, "текст") },
       { label: "Копировать с ником и временем", run: () => copy(`${new Date(msg.timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} ${msg.author.display_name}: ${msg.text}`, "сообщение") },
       ...(link && link.type === "link" ? [
-        { label: "Открыть ссылку", run: () => { window.open(link.url, "_blank"); close(); } },
+        { label: "Открыть ссылку", run: () => { openUrl(link.url); close(); } },
         { label: "Копировать ссылку", run: () => copy(link.url, "ссылка") },
       ] : []),
       { label: "Копировать ID сообщения", run: () => copy(msg.id, "ID") },
@@ -100,7 +101,7 @@ export function ContextMenu() {
       "sep",
       ...(i > 0 ? [{ label: "Наверх списка", run: () => { moveChannel(login, 0); close(); } }] : []),
       ...(i < list.length - 1 ? [{ label: "В конец списка", run: () => { moveChannel(login, list.length); close(); } }] : []),
-      { label: "Открыть на Twitch", run: () => { window.open("https://twitch.tv/" + login, "_blank"); close(); } },
+      { label: "Открыть на Twitch", run: () => { openUrl("https://twitch.tv/" + login); close(); } },
       { label: "Копировать ссылку", run: () => copy("https://twitch.tv/" + login, "ссылка") },
       { label: "Переподключиться", run: () => { core.call("irc.rejoin", { channel: login }); toast("Переподключение к " + channelName(login)); close(); } },
       "sep",

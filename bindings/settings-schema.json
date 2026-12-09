@@ -162,7 +162,8 @@
                   "placeholder": null,
                   "max_len": null
                 },
-                "optional": false
+                "optional": false,
+                "default": "слово"
               },
               {
                 "key": "regex",
@@ -221,6 +222,104 @@
               }
             ],
             "add_label": "Добавить хайлайт"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "watch_rules",
+      "title": "Уведомления",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "watch_rules",
+          "label": "Правила",
+          "hint": null,
+          "kind": {
+            "type": "table",
+            "columns": [
+              {
+                "key": "name",
+                "label": "Название",
+                "hint": null,
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "Новое правило"
+              },
+              {
+                "key": "signal",
+                "label": "Сигнал",
+                "hint": null,
+                "kind": {
+                  "type": "choice",
+                  "options": [
+                    {
+                      "value": "activity",
+                      "label": "□ активность"
+                    },
+                    {
+                      "value": "ping",
+                      "label": "▷ пинг"
+                    }
+                  ]
+                },
+                "optional": false
+              },
+              {
+                "key": "enabled",
+                "label": "Вкл",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false,
+                "default": true
+              },
+              {
+                "key": "cooldown_seconds",
+                "label": "Не чаще, раз в",
+                "hint": null,
+                "kind": {
+                  "type": "int",
+                  "min": 0,
+                  "max": 86400,
+                  "unit": "с"
+                },
+                "optional": false,
+                "default": 60
+              },
+              {
+                "key": "channels",
+                "label": "Каналы",
+                "hint": "Пусто — все отмеченные каналы (пункт «Отслеживать» в меню канала)",
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "text",
+                    "placeholder": null,
+                    "max_len": null
+                  },
+                  "item_label": "канал"
+                },
+                "optional": false
+              },
+              {
+                "key": "when",
+                "label": "Условие",
+                "hint": "Без условия — любое сообщение. Например: ИЛИ(автор — модератор, текст содержит «розыгрыш»)",
+                "kind": {
+                  "type": "custom",
+                  "component": "condition"
+                },
+                "optional": true
+              }
+            ],
+            "add_label": "Добавить правило"
           },
           "optional": false
         }

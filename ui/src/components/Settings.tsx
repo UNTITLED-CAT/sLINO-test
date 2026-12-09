@@ -281,11 +281,19 @@ function ListControl(p: { kind: Extract<FieldKind, { type: "list" }>; value: Jso
   );
 }
 
+/** Короткая подпись сложной ячейки таблицы: условие текстом, список через запятую. */
+function summary(k: FieldKind, v: Json): string {
+  if (v === undefined || v === null) return "нет";
+  if (k.type === "custom" && k.component === "condition") return conditionText(v as Condition);
+  if (Array.isArray(v)) return v.length ? v.join(", ") : "пусто";
+  return "задано";
+}
+
 /** Таблица: простые столбцы в строке, сложные (custom, list…) — раскрывающейся подстрокой под ней. */
 function TableControl(p: { kind: Extract<FieldKind, { type: "table" }>; value: Record<string, Json>[]; onChange: (v: Json[]) => void }) {
   const inline = () => p.kind.columns.filter((c) => ["bool", "int", "text", "choice", "color", "hotkey"].includes(c.kind.type));
   const extra = () => p.kind.columns.filter((c) => !inline().includes(c));
-  const [open, setOpen] = createSignal<number | null>(null);
+  const [open, setOpen] = createSignal<string | null>(null);
   const set = (i: number, key: string, v: Json) => {
     const rows = p.value.map((r, j) => (j === i ? { ...r, [key]: v } : r));
     if (v === undefined) delete rows[i][key];
@@ -293,7 +301,7 @@ function TableControl(p: { kind: Extract<FieldKind, { type: "table" }>; value: R
   };
   const add = () => {
     const row: Record<string, Json> = {};
-    for (const c of p.kind.columns) { const d = defaultFor(c.kind, c.optional); if (d !== undefined) row[c.key] = d; }
+    for (const c of p.kind.columns) { const d = c.default !== undefined && c.default !== null ? (c.default as Json) : defaultFor(c.kind, c.optional); if (d !== undefined) row[c.key] = d; }
     p.onChange([...p.value, row]);
   };
   const move = (i: number, d: number) => {
@@ -329,11 +337,11 @@ function TableControl(p: { kind: Extract<FieldKind, { type: "table" }>; value: R
                   {(c) => (
                     <tr class="sub-row">
                       <td colSpan={inline().length + 1}>
-                        <button class="sub-toggle" onClick={() => setOpen(open() === i() ? null : i())} title={c.hint ?? ""}>
-                          <span class="chev-s" classList={{ open: open() === i() }}>›</span> {c.label}:{" "}
-                          <span class="muted">{row[c.key] ? (c.kind.type === "custom" && c.kind.component === "condition" ? conditionText(row[c.key] as Condition) : "задано") : "нет"}</span>
+                        <button class="sub-toggle" onClick={() => setOpen(open() === `${i()}:${c.key}` ? null : `${i()}:${c.key}`)} title={c.hint ?? ""}>
+                          <span class="chev-s" classList={{ open: open() === `${i()}:${c.key}` }}>›</span> {c.label}:{" "}
+                          <span class="muted">{summary(c.kind, row[c.key])}</span>
                         </button>
-                        <Show when={open() === i()}>
+                        <Show when={open() === `${i()}:${c.key}`}>
                           <div class="sub-body">
                             <Control kind={c.kind} value={row[c.key]} optional={c.optional} label={c.label} onChange={(v) => set(i(), c.key, v)} />
                           </div>

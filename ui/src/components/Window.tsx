@@ -1,11 +1,11 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { isApp, windowAction } from "../core/tauri";
+import { isApp, openUrl, windowAction } from "../core/tauri";
 import type { ChatItem } from "../types/ChatItem";
 import type { ChatMessage } from "../types/ChatMessage";
 import type { ChannelInfo, ChannelSearchHit } from "../types/needed";
 import {
   addChannel, channelName, channels, channelSignal, core, currentChannel, currentProfile, emoteSets, feeds, moveChannel, parseLogin, pins, profiles,
-  removeChannel, updateChannel, openSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
+  removeChannel, updateChannel, openSettings, clearFeed, rejoin, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
 } from "../state";
 import { Icon, SignalIcon } from "./Icon";
 import { Message, readable } from "./Message";
@@ -195,7 +195,7 @@ function Pin() {
             </Show>
           </div>
           <div class="pin-actions">
-            <button class="pill accent" onClick={() => window.open("https://twitch.tv/" + ui.channel, "_blank")}>Смотреть на Twitch</button>
+            <button class="pill accent" onClick={() => openUrl("https://twitch.tv/" + ui.channel)}>Смотреть на Twitch</button>
             <button class="pill">Клип</button>
           </div>
         </div>
@@ -212,14 +212,32 @@ function Pin() {
   );
 }
 
-/** ⋮ Меню канала: пункты из меню сплита Leafyrino, по убыванию нужности. «Настройки» отдельно вверху. */
-const MORE_MENU: { title: string; items: [string, string?][]; rare?: boolean }[] = [
-  { title: "Часто", items: [["Поиск…", "Ctrl+F"], ["Сменить канал", "Ctrl+R"], ["Отдельное окно"], ["Открыть канал в браузере"], ["Плеер в браузере"], ["Переподключиться"]] },
-  { title: "Чат", items: [["Список зрителей"], ["Уведомлять о стриме"], ["Заглушить звуки хайлайтов"], ["Фильтры…"], ["Очистить сообщения"]] },
-  { title: "Модерация", items: [["Режим модератора", "Ctrl+M"], ["Режимы чата: сабы / эмоуты / медленный / R9K / фолловеры"], ["Mod view"], ["Запросы на разбан"], ["Очередь наград"], ["Управление каналом…"]] },
-  { title: "Редко", rare: true, items: [["Поиск по всем вкладкам", "Ctrl+Shift+F"], ["Создать клип", "Alt+X"], ["В Streamlink"], ["В своём плеере"], ["Оверлей поверх игры"],
-    ["Подписаться"], ["Подсвечивать вкладку при упоминании"], ["Автоперевод (рискованно)"], ["Обновить эмоуты канала"], ["Обновить саб-эмоуты"], ["Сбросить /watching"], ["Закрыть канал", "Ctrl+W"]] },
-];
+/** ⋮ Меню канала: только то, что работает. Переключатели — свойства канала в профиле. */
+type MoreItem = { label: string; key?: string; run?: () => void; toggle?: () => boolean; hint?: string };
+const moreMenu = (): { title: string; items: MoreItem[] }[] => {
+  const ch = ui.channel;
+  const info = () => channels.find((c) => c.login === ch);
+  const flip = (k: "watched" | "live_alert" | "muted") => updateChannel(ch, { [k]: !info()?.[k] });
+  const close = () => setUi("overlay", "none");
+  return [
+    { title: "Канал", items: [
+      { label: "Отдельное окно", run: () => popout(ch) },
+      { label: "Открыть канал в браузере", run: () => { openUrl("https://www.twitch.tv/" + ch); close(); } },
+      { label: "Чат в браузере", run: () => { openUrl(`https://www.twitch.tv/popout/${ch}/chat`); close(); } },
+      { label: "Переподключиться", run: () => { rejoin(ch); close(); } },
+    ] },
+    { title: "Уведомления", items: [
+      { label: "Отслеживать чат", toggle: () => !!info()?.watched, run: () => flip("watched"), hint: "На отмеченные чаты действуют правила уведомлений □ (⚙ → Уведомления)" },
+      { label: "Уведомлять о начале стрима", toggle: () => !!info()?.live_alert, run: () => flip("live_alert") },
+      { label: "Заглушить (без счётчиков)", toggle: () => !!info()?.muted, run: () => flip("muted") },
+      { label: "Правила уведомлений…", run: () => openSettings("watch_rules") },
+    ] },
+    { title: "Лента", items: [
+      { label: "Очистить сообщения", run: () => { clearFeed(ch); close(); }, hint: "Только у вас; на Twitch ничего не удаляется" },
+      { label: "Закрыть канал", run: () => { close(); removeChannel(ch); } },
+    ] },
+  ];
+};
 
 function MorePanel() {
   return (
@@ -237,15 +255,16 @@ function MorePanel() {
           {ui.pinHidden ? "Вернуть жёлтую полосу" : "Скрыть жёлтую полосу"}
         </button>
       </div>
-      <For each={MORE_MENU}>
+      <For each={moreMenu()}>
         {(g) => (
-          <section classList={{ rare: !!g.rare }}>
+          <section>
             <div class="panel-title">{g.title}</div>
             <For each={g.items}>
-              {([t, key]) => (
-                <button class="menu-row" onClick={() => (t === "Отдельное окно" ? popout(ui.channel) : setUi("overlay", "none"))}>
-                  <span>{t}</span>
-                  <Show when={key}><kbd>{key}</kbd></Show>
+              {(it) => (
+                <button class="menu-row" title={it.hint ?? ""} onClick={() => it.run?.()}>
+                  <span>{it.label}</span>
+                  <Show when={it.toggle}><span class="toggle" classList={{ on: it.toggle!() }}><i /></span></Show>
+                  <Show when={it.key}><kbd>{it.key}</kbd></Show>
                 </button>
               )}
             </For>

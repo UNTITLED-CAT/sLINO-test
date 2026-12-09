@@ -71,7 +71,7 @@ export const loadBadges = (ch: string) => core.call("badges.list", { channel: ch
 export const [bans, setBans] = createStore<Record<string, boolean>>({});
 
 const NO_PROFILE: Profile = {
-  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {},
+  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
 };
 const NO_CHANNEL: ChannelInfo = {
   login: "", display_name: "…", live: false, title: null, category: null, viewers: null, started_at: null, unread: 0, mentions: 0,
@@ -319,6 +319,16 @@ export function moveChannel(login: string, to: number) {
 export function updateChannel(login: string, patch: ChannelPatch) {
   setChannels((c) => c.login === login, patch); // сразу в интерфейсе, ядро подтвердит потоком channels.changed
   core.call("channels.update", { channel: login, patch });
+}
+
+/** Очистить ленту канала у себя (на сервере ничего не удаляется). */
+export function clearFeed(login: string) {
+  setFeeds(login, []);
+}
+
+/** Переподключиться к каналу: выйти и снова войти (ядро сохраняет место канала в списке). */
+export function rejoin(login: string) {
+  core.call("irc.rejoin", { channel: login }).then(() => toast(`Переподключение к ${channelName(login)}`), (e) => toast("Не вышло: " + String(e)));
 }
 
 export const channelInfo = (login: string) => channels.find((c) => c.login === login);

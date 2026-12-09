@@ -9,4 +9,8 @@ key: string, label: string, hint: string | null, kind: FieldKind,
 /**
  * Можно не заполнять (в таблице — ячейка может быть пустой).
  */
-optional: boolean, };
+optional: boolean, 
+/**
+ * Значение для новой строки таблицы (иначе интерфейс берёт пустое по виду поля).
+ */
+default: unknown, };

@@ -109,6 +109,16 @@ pub struct ChatMessage {
     pub reply_to: Option<ReplyTo>,
     pub flags: Flags,
     pub highlight: Option<Highlight>,
+    /// Сработало правило уведомлений профиля.
+    pub watch: Option<WatchHit>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, TS)]
+#[ts(export)]
+pub struct WatchHit {
+    pub rule: String,
+    /// `activity` | `ping`
+    pub signal: String,
 }
 
 /// Элемент потока "chat".

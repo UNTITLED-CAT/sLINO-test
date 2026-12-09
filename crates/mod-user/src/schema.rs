@@ -51,7 +51,7 @@ pub fn schema() -> SettingsSchema {
                     "Правила",
                     K::Table {
                         columns: vec![
-                            Field::new("pattern", "Слово или выражение", K::text()),
+                            Field::new("pattern", "Слово или выражение", K::text()).default(serde_json::json!("слово")),
                             Field::new("regex", "Regex", K::Bool),
                             Field::new("case_sensitive", "С учётом регистра", K::Bool),
                             Field::new("color", "Цвет", color()),
@@ -62,6 +62,29 @@ pub fn schema() -> SettingsSchema {
                                 .optional(),
                         ],
                         add_label: "Добавить хайлайт".into(),
+                    },
+                )],
+            ),
+            Section::new(
+                "watch_rules",
+                "Уведомления",
+                Scope::Profile,
+                vec![Field::new(
+                    "watch_rules",
+                    "Правила",
+                    K::Table {
+                        columns: vec![
+                            Field::new("name", "Название", K::text()).default(serde_json::json!("Новое правило")),
+                            Field::new("signal", "Сигнал", K::choice(&[("activity", "□ активность"), ("ping", "▷ пинг")])),
+                            Field::new("enabled", "Вкл", K::Bool).default(serde_json::json!(true)),
+                            Field::new("cooldown_seconds", "Не чаще, раз в", K::int(0, 86_400, "с")).default(serde_json::json!(60)),
+                            Field::new("channels", "Каналы", K::List { item: Box::new(K::text()), item_label: "канал".into() })
+                                .hint("Пусто — все отмеченные каналы (пункт «Отслеживать» в меню канала)"),
+                            Field::new("when", "Условие", condition())
+                                .hint("Без условия — любое сообщение. Например: ИЛИ(автор — модератор, текст содержит «розыгрыш»)")
+                                .optional(),
+                        ],
+                        add_label: "Добавить правило".into(),
                     },
                 )],
             ),

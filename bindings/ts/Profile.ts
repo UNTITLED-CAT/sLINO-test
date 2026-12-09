@@ -2,6 +2,7 @@
 import type { ChannelMeta } from "./ChannelMeta";
 import type { HighlightRule } from "./HighlightRule";
 import type { OwnPin } from "./OwnPin";
+import type { WatchRule } from "./WatchRule";
 
 export type Profile = { name: string, 
 /**
@@ -31,4 +32,8 @@ anonymous: boolean,
 /**
  * Свои настройки каналов: имя в списке, заглушение, отслеживание, оповещение о стриме.
  */
-channel_meta: { [key in string]: ChannelMeta }, };
+channel_meta: { [key in string]: ChannelMeta }, 
+/**
+ * Правила уведомлений □/▷ по условиям.
+ */
+watch_rules: Array<WatchRule>, };

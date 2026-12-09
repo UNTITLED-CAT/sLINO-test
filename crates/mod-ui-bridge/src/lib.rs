@@ -184,12 +184,41 @@ pub fn notify_for(m: &mod_chat_pipeline::model::ChatMessage, n: u64) -> Option<V
     }
     let (signal, rule) = if m.flags.mentions_self {
         ("ping", "упоминание")
-    } else if m.flags.highlighted {
+    } else if let Some(w) = &m.watch {
+        (w.signal.as_str(), w.rule.as_str())
+    } else if m.highlight.as_ref().is_some_and(|h| h.alert) {
         ("activity", "хайлайт")
     } else {
         return None;
     };
     Some(json!({ "id": format!("n{n}"), "channel": m.channel, "message_id": m.id, "signal": signal, "rule": rule, "at": m.timestamp, "seen": false }))
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+fn push_notify(shared: &Shared, subs: &mut Subs, ev: Value) {
+    {
+        let mut l = shared.notify.lock().unwrap();
+        l.push(ev.clone());
+        let extra = l.len().saturating_sub(NOTIFY_KEEP);
+        l.drain(..extra);
+    }
+    subs.send("notify.event", &ev);
+}
+
+/// Запомнить состояние стрима; вернуть прошлое «в эфире» (None — ещё не знали).
+trait InsertStream {
+    fn insert_stream(&mut self, e: &mod_twitch_api::StreamInfo) -> Option<bool>;
+}
+impl InsertStream for HashMap<String, Chan> {
+    fn insert_stream(&mut self, e: &mod_twitch_api::StreamInfo) -> Option<bool> {
+        let c = self.entry(e.channel.clone()).or_default();
+        let was = c.stream.as_ref().map(|s| s.live);
+        c.stream = Some(e.clone());
+        was
+    }
 }
 
 struct Subs(HashMap<String, Vec<Sink>>);
@@ -268,13 +297,7 @@ impl Module for UiBridge {
                             if let ChatItem::Message(m) = item {
                                 notify_n += 1;
                                 if let Some(ev) = notify_for(m, notify_n) {
-                                    {
-                                        let mut l = shared.notify.lock().unwrap();
-                                        l.push(ev.clone());
-                                        let extra = l.len().saturating_sub(NOTIFY_KEEP);
-                                        l.drain(..extra);
-                                    }
-                                    subs.send("notify.event", &ev);
+                                    push_notify(&shared, &mut subs, ev);
                                 }
                             }
                         }
@@ -322,8 +345,15 @@ impl Module for UiBridge {
                                 subs.send("emotes.changed", &json!({ "channel": channel }));
                             }
                         } else if let Some(e) = env.event::<mod_twitch_api::StreamInfo>() {
-                            shared.chans.lock().unwrap().entry(e.channel.clone()).or_default().stream = Some(e.clone());
+                            let was_live = shared.chans.lock().unwrap().insert_stream(e);
                             let p = ctx.read::<mod_user::Profile>(mod_user::keys::PROFILE);
+                            // оповещение о начале стрима (пункт меню канала); первый опрос после запуска не считается
+                            if was_live == Some(false) && e.live && p.as_deref().is_some_and(|p| p.channel_meta.get(&e.channel).is_some_and(|m| m.live_alert)) {
+                                notify_n += 1;
+                                let ev = json!({ "id": format!("n{notify_n}"), "channel": e.channel, "message_id": null, "signal": "activity",
+                                    "rule": "стрим начался", "at": now_ms(), "seen": false });
+                                push_notify(&shared, &mut subs, ev);
+                            }
                             subs.send("channels.changed", &channel_info(&shared, p.as_deref(), &e.channel));
                         } else if let Some(e) = env.event::<mod_twitch_irc::RoomModes>() {
                             {
