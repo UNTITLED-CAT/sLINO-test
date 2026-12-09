@@ -20,7 +20,7 @@ use mod_user::{AccountsChanged, ProfileChanged, ProfileSwitched, SettingsChanged
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
 
-pub use dispatch::{IMPLEMENTED, STUBBED};
+pub use dispatch::{IMPLEMENTED, NOT_YET, STUBBED};
 
 core_api::module! {
     static MANIFEST = {
@@ -81,6 +81,9 @@ impl UiBridge {
 
 /// Потоки, на которые можно подписаться.
 pub const STREAMS: [&str; 5] = ["chat", "settings.changed", "accounts.changed", "profiles.changed", "irc.connection"];
+/// Потоки, которые макет уже слушает, но ядро ещё не шлёт (нужен twitch-api / уведомления):
+/// подписка принимается молча, без ошибки.
+pub const RESERVED: [&str; 3] = ["channels.changed", "pins.changed", "notify.event"];
 
 struct Subs(HashMap<String, Vec<Sink>>);
 
@@ -141,7 +144,7 @@ impl Module for UiBridge {
                                 });
                             }
                             Cmd::Subscribe { name, sink } => {
-                                if STREAMS.contains(&name.as_str()) {
+                                if STREAMS.contains(&name.as_str()) || RESERVED.contains(&name.as_str()) {
                                     subs.0.entry(name).or_default().push(sink);
                                 } else {
                                     sink(json!({ "error": format!("нет потока «{name}». Есть: {}", STREAMS.join(", ")) }));
@@ -181,5 +184,5 @@ impl Module for UiBridge {
 }
 
 pub fn version_info() -> Arc<Value> {
-    Arc::new(json!({ "core": env!("CARGO_PKG_VERSION"), "implemented": IMPLEMENTED, "stubbed": STUBBED, "streams": STREAMS }))
+    Arc::new(json!({ "core": env!("CARGO_PKG_VERSION"), "implemented": IMPLEMENTED, "stubbed": STUBBED, "streams": STREAMS, "reserved_streams": RESERVED }))
 }

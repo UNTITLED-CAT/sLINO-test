@@ -1,0 +1,23 @@
+[package]
+name = "slino-app"
+version.workspace = true
+edition.workspace = true
+description = "sLINO: окно чата (Tauri 2) на ядре sLINO"
+
+[[bin]]
+name = "slino-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+core-runtime.workspace = true
+mod-ui-bridge.workspace = true
+slino-cli.workspace = true
+serde_json.workspace = true
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]

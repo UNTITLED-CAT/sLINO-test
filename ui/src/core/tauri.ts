@@ -1,0 +1,34 @@
+// Настоящее ядро в окне Tauri: запросы — команда core_call, потоки — core_on с Tauri Channel.
+// Ядро (Rust, модуль ui-bridge) отвечает теми же именами и формами, что и заглушка ./mock.ts.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type { CoreBridge, Requests, Streams } from "./bridge";
+
+/** Запущено ли внутри окна Tauri (а не в браузере как макет). */
+export const isApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export const tauriCore: CoreBridge = {
+  call<K extends keyof Requests>(name: K, args: Requests[K]["args"]) {
+    return invoke<Requests[K]["result"]>("core_call", { name, args }).catch((e) => {
+      console.warn(`[sLINO] ${String(name)}:`, e);
+      throw e;
+    });
+  },
+  on<K extends keyof Streams>(name: K, fn: (payload: Streams[K]) => void) {
+    let live = true;
+    const ch = new Channel<Streams[K] | { error: string }>();
+    ch.onmessage = (m) => {
+      if (!live) return;
+      if (m && typeof m === "object" && "error" in m && Object.keys(m).length === 1) console.warn(`[sLINO] поток ${String(name)}:`, m.error);
+      else fn(m as Streams[K]);
+    };
+    invoke("core_on", { name, channel: ch }).catch((e) => console.warn(`[sLINO] поток ${String(name)}:`, e));
+    return () => { live = false; };
+  },
+};
+
+/** Окно приложения: свернуть / закрыть / таскать за шапку. */
+export async function windowAction(a: "minimize" | "close") {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const w = getCurrentWindow();
+  return a === "minimize" ? w.minimize() : w.close();
+}

@@ -10,6 +10,21 @@ members = [
     "crates/mod-chat-pipeline",
     "crates/mod-ui-bridge",
     "crates/slino-cli",
+    "crates/slino-app",
+]
+
+# `cargo test` / `cargo build` без -p не трогают окно: Tauri на Linux требует WebKitGTK.
+# Окно собирается отдельно: cargo build --release --target x86_64-pc-windows-gnu -p slino-app
+default-members = [
+    "crates/core-api",
+    "crates/core-runtime",
+    "crates/inspector",
+    "crates/mod-user",
+    "crates/mod-twitch-irc",
+    "crates/mod-emotes",
+    "crates/mod-chat-pipeline",
+    "crates/mod-ui-bridge",
+    "crates/slino-cli",
 ]
 
 [workspace.package]
@@ -26,6 +41,7 @@ mod-twitch-irc = { path = "crates/mod-twitch-irc" }
 mod-emotes = { path = "crates/mod-emotes" }
 mod-chat-pipeline = { path = "crates/mod-chat-pipeline" }
 mod-ui-bridge = { path = "crates/mod-ui-bridge" }
+slino-cli = { path = "crates/slino-cli" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

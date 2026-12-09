@@ -85,11 +85,12 @@ async fn ui_bridge_on_real_core() {
         .unwrap();
 
     let seen: Seen = Arc::default();
-    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection"] {
+    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection", "notify.event"] {
         h.on(s, sink(&seen, s)).unwrap();
     }
     h.on("nope", sink(&seen, "nope")).unwrap();
     wait(&seen, |n, v| n == "nope" && v["error"].is_string()).await;
+    assert!(!seen.lock().unwrap().iter().any(|(n, _)| n == "notify.event"), "запасной поток не должен давать ошибку");
 
     // Профили и настройки: обычные ответы и {Ok}|{Err}, как их ждёт макет.
     let profiles = ok(&h, "profiles.list", json!({})).await;
@@ -136,4 +137,32 @@ async fn ui_bridge_on_real_core() {
     assert!(!problems.contains("ui-bridge"), "{problems}");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(started.elapsed() < Duration::from_secs(10));
+}
+
+/// Каждый запрос и поток из макета (ui/src/core/bridge.ts) мост знает: настоящий, заглушка или «пока нет».
+#[test]
+fn every_ui_request_is_known() {
+    let ts = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui/src/core/bridge.ts")).unwrap();
+    let block = |start: &str| -> Vec<String> {
+        let body = &ts[ts.find(start).unwrap()..];
+        let body = &body[..body.find("\n};").unwrap()];
+        body.lines()
+            .filter_map(|l| {
+                let l = l.trim();
+                let name = l
+                    .strip_prefix('"')
+                    .and_then(|r| r.split('"').next())
+                    .or_else(|| l.split(':').next().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric())))?;
+                (l.contains(':') && !l.starts_with("//")).then(|| name.to_string())
+            })
+            .collect()
+    };
+    let requests = block("export type Requests");
+    let streams = block("export type Streams");
+    assert!(requests.len() > 20 && streams.len() >= 5, "{requests:?} {streams:?}");
+    let known: Vec<&str> = mod_ui_bridge::IMPLEMENTED.iter().chain(mod_ui_bridge::STUBBED).chain(mod_ui_bridge::NOT_YET).copied().collect();
+    let missing: Vec<_> = requests.iter().filter(|r| !known.contains(&r.as_str())).collect();
+    assert!(missing.is_empty(), "мост не знает запросы макета: {missing:?}");
+    let missing: Vec<_> = streams.iter().filter(|s| !mod_ui_bridge::STREAMS.contains(&s.as_str()) && !mod_ui_bridge::RESERVED.contains(&s.as_str())).collect();
+    assert!(missing.is_empty(), "мост не знает потоки макета: {missing:?}");
 }

@@ -1,0 +1,801 @@
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { isApp, windowAction } from "../core/tauri";
+import type { ChatItem } from "../types/ChatItem";
+import type { ChatMessage } from "../types/ChatMessage";
+import type { ChannelInfo, ChannelSearchHit } from "../types/needed";
+import {
+  addChannel, channelName, channels, channelSignal, core, currentChannel, currentProfile, emoteSets, feeds, moveChannel, parseLogin, pins, profiles,
+  removeChannel, updateChannel, openSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
+} from "../state";
+import { Icon, SignalIcon } from "./Icon";
+import { Message, readable } from "./Message";
+import { suggest, wordAt, type Suggestion } from "../complete";
+import { ThreadWindow, UserCard } from "./Popups";
+import { ContextMenu } from "./ContextMenu";
+import { SettingsWindow } from "./Settings";
+import { ChatPopout } from "./Popout";
+
+const uptime = (t: number | null) => {
+  if (!t) return "";
+  const min = Math.round((Date.UTC(2026, 11, 9, 11, 52) - t) / 60000);
+  return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+};
+
+export const SIGNAL_INFO = {
+  none: { color: "#8a8a93", title: "Ничего нового" },
+  activity: { color: "#ffb02e", title: "Активность в отмеченных чатах" },
+  ping: { color: "#ff4d6d", title: "Вас упомянули" },
+} as const;
+
+/** Индикатор: ○ ничего, □ активность, △ пинг. Клик ведёт в чат к моменту уведомления. */
+function NotifyButton() {
+  const info = () => SIGNAL_INFO[signal()];
+  const next = () => pending().find((e) => e.signal === "ping") ?? pending()[0];
+  const title = () => {
+    const n = next();
+    if (!n) return info().title;
+    const ch = channelName(n.channel);
+    return `${info().title}: ${ch} · ${n.rule}. Клик: перейти к сообщению`;
+  };
+  return (
+    <button
+      class="notify-btn sk-notify"
+      classList={{ ping: signal() === "ping", idle: signal() === "none" }}
+      style={{ color: info().color, "border-color": info().color }}
+      title={title()}
+      onClick={jumpToNext}
+    >
+      <SignalIcon signal={signal()} />
+      <Show when={pending().length > 1}><span class="n-count">{pending().length}</span></Show>
+    </button>
+  );
+}
+
+function Header() {
+  const ch = () => currentChannel();
+  return (
+    <header class="topbar glass" data-tauri-drag-region>
+      <NotifyButton />
+      <button class="channel-select sk-red" classList={{ open: ui.overlay === "channels" }} onClick={() => toggleOverlay("channels")}>
+        <span class="live-dot" classList={{ on: ch().live }} />
+        <span class="ch-text">
+          <b>{channelName(ch().login)}</b>
+          <small>{ch().live ? `в эфире · ${ch().viewers} зрителей` : "не в эфире"} · {currentProfile().name}{isAnon() ? " · 👁 аноним" : ""}</small>
+        </span>
+        <span class="chev"><Icon name="chevron" /></span>
+      </button>
+      <button
+        class="icon-btn close"
+        title="Клик: свернуть. Shift+клик или ПКМ: закрыть"
+        onClick={(e) => (isApp ? windowAction(e.shiftKey ? "close" : "minimize") : setUi("win", e.shiftKey ? "closed" : "minimized"))}
+        onContextMenu={(e) => { e.preventDefault(); isApp ? windowAction("close") : setUi("win", "closed"); }}
+      >
+        <Icon name="close" />
+      </button>
+    </header>
+  );
+}
+
+const MODE_LABELS = (m: ChannelInfo["modes"]) => [
+  m.slow_seconds ? `Медленный ${m.slow_seconds} с` : null,
+  m.followers_minutes !== null ? (m.followers_minutes ? `Фолловеры ${m.followers_minutes} мин` : "Только фолловеры") : null,
+  m.subs_only ? "Только сабы" : null,
+  m.emote_only ? "Только эмоуты" : null,
+  m.unique ? "Уникальный чат (R9K)" : null,
+].filter(Boolean) as string[];
+
+/** Жёлтое: закреп + данные о стриме. Полоса морфом растягивается в большое окно. */
+function Pin() {
+  // Жёлтая полоса: закреп Twitch, иначе свой закреп, иначе данные стрима (они есть всегда)
+  const pin = () => pins[ui.channel] ?? ownPin(ui.channel);
+  const own = () => ownPin(ui.channel);
+  const ch = () => currentChannel();
+  const [draft, setDraft] = createSignal("");
+  const [editing, setEditing] = createSignal(false);
+  let wrap!: HTMLDivElement;
+  // развёрнутое жёлтое закрывается кликом вне него
+  const outside = (e: PointerEvent) => { if (ui.pinExpanded && !wrap.contains(e.target as Node)) setUi("pinExpanded", false); };
+  onMount(() => { document.addEventListener("pointerdown", outside, true); onCleanup(() => document.removeEventListener("pointerdown", outside, true)); });
+  const streamLine = () => (ch().live ? `${ch().category ?? ""} · ${ch().viewers} зрителей · ${uptime(ch().started_at)}` : ch().category ? `последний стрим: ${ch().category}` : "");
+  const saveOwn = () => { const t = draft().trim(); if (t) setOwnPin(ui.channel, t); setDraft(""); setEditing(false); };
+  return (
+    <div class="pin-wrap" ref={wrap} classList={{ expanded: ui.pinExpanded && !ui.pinHidden }}>
+      <div class="pin glass sk-yellow" classList={{ gone: ui.pinHidden, stream: !pin(), live: !pin() && ch().live }} onClick={() => setUi("pinExpanded", !ui.pinExpanded)}>
+        <div class="pin-compact">
+          <span class="pin-bar" />
+          <div class="pin-lines">
+            <Show when={pin()} fallback={
+              <>
+                <b>{ch().live ? "● В эфире" : "Не в эфире"}<span class="pin-sub"> · {streamLine()}</span></b>
+                <span>{ch().title ?? "Нет данных о стриме"}</span>
+              </>
+            }>
+              {(p) => (
+                <>
+                  <b>{p().own ? "Мой закреп" : "Закреплённое сообщение"}</b>
+                  <span>{p().text}</span>
+                </>
+              )}
+            </Show>
+          </div>
+        </div>
+        <div class="pin-full" onClick={(e) => e.stopPropagation()}>
+          <div class="pin-full-head" title="Свернуть" onClick={() => setUi("pinExpanded", false)}>
+            <Icon name="pin" size={16} />
+            <b>{pins[ui.channel] ? "Закреп" : own() ? "Мой закреп" : "Стрим"}</b>
+            <Show when={pin()}><span class="muted">{pin()!.own ? "виден только вам" : "закрепил " + pin()!.pinned_by}</span></Show>
+            <span class="icon-btn small"><Icon name="chevron" /></span>
+          </div>
+          <Show when={pins[ui.channel]}>
+            {(p) => (
+              <>
+                <div class="pin-author" style={{ color: readable(p().author_color) }}>{p().author_display_name}</div>
+                <p class="pin-text">{p().text}</p>
+              </>
+            )}
+          </Show>
+          <div class="stream-card">
+            <div class="thumb" classList={{ off: !ch().live }}><Icon name="play" size={22} /></div>
+            <div class="stream-main">
+              <b>{ch().title ?? "Без названия"}</b>
+              <span class="muted">
+                {ch().live ? `${ch().category} · ${ch().viewers} зрителей · в эфире ${uptime(ch().started_at)}` : `не в эфире · ${ch().category ?? ""}`}
+              </span>
+            </div>
+          </div>
+          <div class="chips">
+            <Show when={ch().language}><span class="chip">{ch().language!.toUpperCase()}</span></Show>
+            <For each={MODE_LABELS(ch().modes)}>{(t) => <span class="chip mode">{t}</span>}</For>
+          </div>
+          {/* свой закреп: заметка к каналу, видна только мне; хранится в профиле */}
+          <div class="own-pin">
+            <Show when={own() && !editing()} fallback={
+              <Show when={editing()} fallback={<button class="mini" onClick={() => { setDraft(own()?.text ?? ""); setEditing(true); }}>+ Свой закреп</button>}>
+                <textarea rows={2} placeholder="Текст своего закрепа (виден только вам)" value={draft()} onInput={(e) => setDraft(e.currentTarget.value)}
+                  ref={(el) => requestAnimationFrame(() => el.focus())}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); saveOwn(); } if (e.key === "Escape") setEditing(false); }} />
+                <div class="pin-actions">
+                  <button class="pill accent" onClick={saveOwn}>Закрепить</button>
+                  <button class="pill" onClick={() => setEditing(false)}>Отмена</button>
+                </div>
+              </Show>
+            }>
+              <Show when={pins[ui.channel]}><div class="panel-title">Мой закреп</div></Show>
+              <p class="pin-text small">{own()!.text}</p>
+              <div class="pin-actions">
+                <button class="mini" onClick={() => { setDraft(own()!.text); setEditing(true); }}>Изменить</button>
+                <button class="mini" onClick={() => setOwnPin(ui.channel, null)}>Открепить</button>
+              </div>
+            </Show>
+          </div>
+          <div class="pin-actions">
+            <button class="pill accent" onClick={() => window.open("https://twitch.tv/" + ui.channel, "_blank")}>Смотреть на Twitch</button>
+            <button class="pill">Клип</button>
+          </div>
+        </div>
+      </div>
+      <div class="pin-squares">
+        <button class="square glass sk-white hide-sq" classList={{ gone: ui.pinHidden }} title="Скрыть жёлтую полосу (вернуть: зелёное окно → «Ещё» или ⋮)" onClick={() => setUi({ pinHidden: true, pinExpanded: false })}>
+          <Icon name="eyeOff" size={16} />
+        </button>
+        <button class="square glass sk-white" classList={{ on: ui.overlay === "more" }} title="Меню канала" onClick={() => toggleOverlay("more")}>
+          <Icon name="dots" size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** ⋮ Меню канала: пункты из меню сплита Leafyrino, по убыванию нужности. «Настройки» отдельно вверху. */
+const MORE_MENU: { title: string; items: [string, string?][]; rare?: boolean }[] = [
+  { title: "Часто", items: [["Поиск…", "Ctrl+F"], ["Сменить канал", "Ctrl+R"], ["Отдельное окно"], ["Открыть канал в браузере"], ["Плеер в браузере"], ["Переподключиться"]] },
+  { title: "Чат", items: [["Список зрителей"], ["Уведомлять о стриме"], ["Заглушить звуки хайлайтов"], ["Фильтры…"], ["Очистить сообщения"]] },
+  { title: "Модерация", items: [["Режим модератора", "Ctrl+M"], ["Режимы чата: сабы / эмоуты / медленный / R9K / фолловеры"], ["Mod view"], ["Запросы на разбан"], ["Очередь наград"], ["Управление каналом…"]] },
+  { title: "Редко", rare: true, items: [["Поиск по всем вкладкам", "Ctrl+Shift+F"], ["Создать клип", "Alt+X"], ["В Streamlink"], ["В своём плеере"], ["Оверлей поверх игры"],
+    ["Подписаться"], ["Подсвечивать вкладку при упоминании"], ["Автоперевод (рискованно)"], ["Обновить эмоуты канала"], ["Обновить саб-эмоуты"], ["Сбросить /watching"], ["Закрыть канал", "Ctrl+W"]] },
+];
+
+function MorePanel() {
+  return (
+    <div class="panel more-panel glass-strong" data-anim="both" classList={{ open: ui.overlay === "more" }}>
+      <button class="menu-row settings" onClick={() => openSettings()}><span>⚙ Настройки</span><kbd>Ctrl+P</kbd></button>
+      {/* анонимный режим: вкл/выкл, привязка аккаунта к профилю не меняется; разные аккаунты — через профили */}
+      <button class="menu-row anon-row" disabled={!currentProfile().account} onClick={() => toggleAnon()}
+        title={currentProfile().account ? "Читать чат без аккаунта: ник не виден в списке зрителей, отправка выключена" : "У профиля нет аккаунта"}>
+        <span>👁 Анонимный режим</span>
+        <span class="toggle" classList={{ on: isAnon() }}><i /></span>
+      </button>
+      <div class="more-banners">
+        <span class="panel-title">Баннеры</span>
+        <button class="mini" onClick={() => setUi({ pinHidden: !ui.pinHidden, pinExpanded: false, overlay: "none" })}>
+          {ui.pinHidden ? "Вернуть жёлтую полосу" : "Скрыть жёлтую полосу"}
+        </button>
+      </div>
+      <For each={MORE_MENU}>
+        {(g) => (
+          <section classList={{ rare: !!g.rare }}>
+            <div class="panel-title">{g.title}</div>
+            <For each={g.items}>
+              {([t, key]) => (
+                <button class="menu-row" onClick={() => (t === "Отдельное окно" ? popout(ui.channel) : setUi("overlay", "none"))}>
+                  <span>{t}</span>
+                  <Show when={key}><kbd>{key}</kbd></Show>
+                </button>
+              )}
+            </For>
+          </section>
+        )}
+      </For>
+    </div>
+  );
+}
+
+function Feed() {
+  let el!: HTMLDivElement;
+  const items = () => feeds[ui.channel] ?? [];
+  const msg = (i: ChatItem | undefined) => (i && i.type === "message" ? (i as ChatMessage) : undefined);
+  const ignored = (m: ChatMessage) => currentProfile().ignored_users.includes(m.author.login);
+
+  // пауза ленты, как в Chatterino: пока курсор над лентой или она прокручена вверх,
+  // новые сообщения не сдвигают текст, а копятся в кнопке «N новых ↓»
+  const [hover, setHover] = createSignal(false);
+  const [atBottom, setAtBottom] = createSignal(true);
+  const [newCount, setNewCount] = createSignal(0);
+  const paused = () => hover() || !atBottom();
+  const toBottom = (smooth = true) => {
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+    setAtBottom(true);
+    setNewCount(0);
+  };
+
+  // смена канала: сразу вниз
+  createEffect(on(() => ui.channel, () => queueMicrotask(() => { toBottom(false); measure(); })));
+  // новые сообщения: вниз, если нет паузы и не идёт переход к уведомлению
+  let prevLen = items().length;
+  createEffect(on(() => items().length, (len) => {
+    const added = Math.max(0, len - prevLen);
+    prevLen = len;
+    queueMicrotask(() => {
+      if (paused() || ui.focus) setNewCount((n) => n + added);
+      else el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      measure();
+    });
+  }, { defer: true }));
+  createEffect(on(() => ui.channel, () => { prevLen = items().length; }, { defer: true }));
+  // переход к моменту уведомления
+  createEffect(on(() => ui.focus, (id) => {
+    if (!id) return;
+    requestAnimationFrame(() => {
+      const n = el.querySelector<HTMLElement>(`[data-id="${id}"]`);
+      if (n) el.scrollTo({ top: n.offsetTop - el.clientHeight / 2 + n.offsetHeight / 2, behavior: "smooth" });
+    });
+    const t = setTimeout(() => setUi("focus", (f) => (f === id ? null : f)), 2400);
+    onCleanup(() => clearTimeout(t));
+  }));
+
+  // при показе/скрытии закрепа и росте поля ввода отступы ленты меняются:
+  // держим ту же позицию относительно низа, чтобы лента не прыгала
+  let fromBottom = 0;
+  let keeping = false;
+  const remember = () => {
+    if (keeping) return;
+    fromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setAtBottom(fromBottom < 24);
+    if (fromBottom < 24 && !hover()) setNewCount(0);
+  };
+  createEffect(on(() => [!!pins[ui.channel] && !ui.pinHidden, ui.draft, ui.reply], () => {
+    // отступ меняется плавно (≈0.35 с): весь этот срок держим низ на месте
+    const keep = fromBottom;
+    const until = performance.now() + 420;
+    keeping = true;
+    const step = () => {
+      el.scrollTop = el.scrollHeight - el.clientHeight - keep;
+      measure();
+      if (performance.now() < until) requestAnimationFrame(step);
+      else keeping = false;
+    };
+    requestAnimationFrame(step);
+  }, { defer: true }));
+
+  // отметки на полосе прокрутки, как в Chatterino
+  const [marks, setMarks] = createSignal<{ id: string; at: number; color: string }[]>([]);
+  const [thumb, setThumb] = createSignal({ top: 0, h: 100 });
+  function measure() {
+    const H = el.scrollHeight || 1;
+    setThumb({ top: (el.scrollTop / H) * 100, h: Math.min(100, (el.clientHeight / H) * 100) });
+    setMarks([...el.querySelectorAll<HTMLElement>("[data-mark]")].map((n) => ({
+      id: n.dataset.id!, at: ((n.offsetTop + n.offsetHeight / 2) / H) * 100, color: n.dataset.mark!,
+    })));
+  }
+  onMount(() => {
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    onCleanup(() => ro.disconnect());
+  });
+  // ползунок тянется мышью; текст при этом не выделяется
+  const [dragging, setDragging] = createSignal(false);
+  let dragged = false;
+  const dragThumb = (e: PointerEvent) => {
+    e.preventDefault();
+    const thumbEl = e.currentTarget as HTMLElement;
+    const track = thumbEl.parentElement!.getBoundingClientRect();
+    const startY = e.clientY, startTop = el.scrollTop;
+    thumbEl.setPointerCapture(e.pointerId);
+    setDragging(true);
+    dragged = false;
+    document.body.classList.add("no-select");
+    const move = (ev: PointerEvent) => {
+      dragged = true;
+      el.scrollTop = startTop + ((ev.clientY - startY) / track.height) * el.scrollHeight;
+    };
+    const up = () => {
+      thumbEl.removeEventListener("pointermove", move);
+      thumbEl.removeEventListener("pointerup", up);
+      setDragging(false);
+      document.body.classList.remove("no-select");
+      setTimeout(() => { dragged = false; }, 0);
+    };
+    thumbEl.addEventListener("pointermove", move);
+    thumbEl.addEventListener("pointerup", up);
+  };
+  const jumpTrack = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).classList.contains("scroll-thumb") || dragged) return;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    el.scrollTo({ top: ((e.clientY - r.top) / r.height) * el.scrollHeight - el.clientHeight / 2, behavior: "smooth" });
+  };
+
+  return (
+    <>
+      <div
+        class="feed sk-brown"
+        ref={el}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => { setHover(false); if (atBottom()) toBottom(); }}
+        onScroll={() => { remember(); measure(); }} classList={{ "with-pin": !!pins[ui.channel] && !ui.pinHidden }} onClick={() => setUi("overlay", "none")}>
+        <div class="feed-inner">
+          <For each={items()}>
+            {(it, i) => {
+              const m = msg(it);
+              if (!m || ignored(m)) return null;
+              return <Message m={m} alt={i() % 2 === 1} focused={ui.focus === m.id} />;
+            }}
+          </For>
+        </div>
+      </div>
+      <Show when={newCount() > 0}>
+        <button class="new-msgs" onClick={() => toBottom()}>
+          {hover() && atBottom() ? "⏸ пауза · " : ""}{newCount()} {newCount() === 1 ? "новое" : "новых"} ↓
+        </button>
+      </Show>
+      <div class="scroll-track" classList={{ "with-pin": !!pins[ui.channel] && !ui.pinHidden }} onClick={jumpTrack}>
+        <div class="scroll-thumb" classList={{ dragging: dragging() }} style={{ top: thumb().top + "%", height: thumb().h + "%" }} onPointerDown={dragThumb} />
+        <For each={marks()}>
+          {(k) => (
+            <i
+              class="scroll-mark"
+              style={{ top: k.at + "%", background: k.color }}
+              onClick={(e) => { e.stopPropagation(); setUi("focus", k.id); }}
+            />
+          )}
+        </For>
+      </div>
+    </>
+  );
+}
+
+function Composer() {
+  let input!: HTMLTextAreaElement;
+  let box!: HTMLDivElement;
+  const [sugs, setSugs] = createSignal<Suggestion[]>([]);
+  const [sel, setSel] = createSignal(0);
+  let histPos = -1;
+
+  const send = () => {
+    if (ui.draft.trim()) { sendDraft(); setUi("overlay", "none"); histPos = -1; }
+    else toggleOverlay("emotes");
+    input.focus();
+  };
+  // поле растёт вверх, когда текст не влезает в строку
+  const fit = () => { input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 132) + "px"; };
+  createEffect(on(() => ui.draft, () => queueMicrotask(fit)));
+  onMount(() => {
+    const ro = new ResizeObserver(() => box.closest<HTMLElement>(".win")!.style.setProperty("--composer-h", box.offsetHeight + "px"));
+    ro.observe(box);
+    onCleanup(() => ro.disconnect());
+  });
+
+  const refresh = (tab = false) => {
+    const [a, , w] = wordAt(input.value, input.selectionStart);
+    const list = suggest(w, a === 0, tab);
+    setSugs(list);
+    setSel(0);
+    return list;
+  };
+  const accept = (sg: Suggestion) => {
+    const [a, b] = wordAt(input.value, input.selectionStart);
+    const v = input.value;
+    const next = v.slice(0, a) + sg.value + " " + v.slice(b).replace(/^\s/, "");
+    setUi("draft", next);
+    setSugs([]);
+    queueMicrotask(() => { const pos = a + sg.value.length + 1; input.setSelectionRange(pos, pos); input.focus(); });
+  };
+
+  const onKey = (e: KeyboardEvent) => {
+    const list = sugs();
+    if (list.length) {
+      if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); setSel((i) => (i + 1) % list.length); if (e.key === "Tab" && list.length === 1) accept(list[0]); return; }
+      if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { e.preventDefault(); setSel((i) => (i - 1 + list.length) % list.length); return; }
+      if (e.key === "Enter") { e.preventDefault(); accept(list[sel()]); return; }
+      if (e.key === "Escape") { e.preventDefault(); setSugs([]); return; }
+    }
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const l = refresh(true);
+      if (l.length === 1) accept(l[0]);
+      return;
+    }
+    if (e.key === "Escape" && ui.reply) { setUi("reply", null); return; }
+    // ↑ ↓ в пустом поле (или при листании) — история отправленного
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (!ui.draft || histPos >= 0) && sentHistory.length) {
+      e.preventDefault();
+      histPos = e.key === "ArrowUp" ? Math.min(histPos + 1, sentHistory.length - 1) : histPos - 1;
+      setUi("draft", histPos >= 0 ? sentHistory[sentHistory.length - 1 - histPos] : "");
+      return;
+    }
+    if (e.key === "Enter") { e.preventDefault(); send(); }
+  };
+
+  return (
+    <div class="composer" ref={box}>
+      <Show when={sugs().length}>
+        <div class="suggest glass-strong">
+          <For each={sugs()}>
+            {(sg, i) => (
+              <button class="sug" classList={{ on: i() === sel() }} onMouseDown={(e) => { e.preventDefault(); accept(sg); }} onMouseEnter={() => setSel(i())}>
+                <Show when={sg.img} fallback={<span class="sug-ico">{sg.kind === "command" ? "/" : "@"}</span>}>
+                  <img src={sg.img} alt="" />
+                </Show>
+                <b>{sg.label}</b>
+                <small>{sg.hint}</small>
+              </button>
+            )}
+          </For>
+          <div class="sug-help">↑↓ или Tab выбрать · Enter вставить · Esc закрыть</div>
+        </div>
+      </Show>
+      <Show when={ui.reply}>
+        {(r) => (
+          <div class="reply-bar glass">
+            <span class="reply-ico">↪</span>
+            <span class="reply-txt">Ответ <b>@{r().display_name}</b>: {r().body}</span>
+            <button class="icon-btn small-x" title="Отменить ответ (Esc)" onClick={() => setUi("reply", null)}><Icon name="close" size={14} /></button>
+          </div>
+        )}
+      </Show>
+      <div class="input glass sk-white">
+        <textarea
+          ref={input}
+          title="«:» эмоуты, «/» команды, «@» ники, Tab — дополнить слово, ↑ — прошлые сообщения"
+          rows={1}
+          placeholder={effectiveAccount() ? `Сообщение в ${channelName(ui.channel)}` : "Анонимно: только чтение"}
+          disabled={!effectiveAccount()}
+          value={ui.draft}
+          onInput={(e) => { setUi("draft", e.currentTarget.value.replace(/\n/g, " ")); histPos = -1; refresh(); }}
+          onKeyDown={onKey}
+          onBlur={() => setTimeout(() => setSugs([]), 100)}
+        />
+        <button
+          class="send sk-green"
+          classList={{ open: ui.overlay === "emotes", hasText: !!ui.draft.trim() }}
+          title={ui.draft.trim() ? "Отправить" : "Эмоуты (пусто — открыть, с текстом — отправить)"}
+          onClick={send}
+        >
+          <span class="ico-send"><Icon name="send" size={18} /></span>
+          <span class="ico-smile"><Icon name="smile" size={18} /></span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Красное: каналы профиля + смена профиля. Выезжает из красного списка. */
+function ChannelsPanel() {
+  // Поле сверху: и поиск по своему списку, и добавление нового канала (логин, @логин или ссылка twitch.tv/...)
+  const [query, setQuery] = createSignal("");
+  const [hits, setHits] = createSignal<ChannelSearchHit[]>([]);
+  const [sel, setSel] = createSignal(0);
+  let input!: HTMLInputElement;
+  let list!: HTMLDivElement;
+
+  const q = () => query().trim().toLowerCase();
+  const mine = () => currentProfile().channels;
+  const shown = () => (q() ? mine().filter((l) => l.includes(q()) || channelName(l).toLowerCase().includes(q())) : mine());
+  /** Что можно добавить: точный логин из ввода + находки поиска Twitch, которых ещё нет в профиле. */
+  const toAdd = () => {
+    if (!q()) return [];
+    const exact = parseLogin(query());
+    const out: { login: string; name: string; sub: string; live: boolean }[] = [];
+    // сначала находки поиска Twitch, «добавить по логину как есть» — последним, чтобы Enter не добавлял опечатку
+    for (const h of hits()) {
+      if (mine().includes(h.login)) continue;
+      out.push({ login: h.login, name: h.display_name, sub: h.live ? `в эфире · ${h.category ?? ""}` : "не в эфире", live: h.live });
+    }
+    if (exact && !mine().includes(exact) && !out.some((o) => o.login === exact)) {
+      out.push({ login: exact, name: exact, sub: "добавить по логину", live: false });
+    }
+    return out.slice(0, 5);
+  };
+  /** Общий список для стрелок ↑↓ и Enter: сначала свои, потом добавляемые. */
+  const flat = () => [...shown().map((l) => ({ kind: "mine" as const, login: l })), ...toAdd().map((a) => ({ kind: "add" as const, login: a.login }))];
+
+  let searchTimer: number | undefined;
+  createEffect(on(q, (text) => {
+    setSel(0);
+    clearTimeout(searchTimer);
+    if (text.length < 2) { setHits([]); return; }
+    // поиск Twitch через ядро (Helix search/channels), с задержкой, чтобы не дёргать на каждую букву
+    searchTimer = window.setTimeout(() => core.call("channels.search", { query: text }).then((r) => q() === text && setHits(r)), 180);
+  }));
+  // при открытии окна — фокус в поле, при закрытии — сброс
+  createEffect(on(() => ui.overlay === "channels", (open) => {
+    if (open) requestAnimationFrame(() => input?.focus({ preventScroll: true }));
+    else { setQuery(""); setUi("renaming", null); }
+  }));
+
+  const pick = (i = sel()) => {
+    const it = flat()[i];
+    if (!it) return;
+    if (it.kind === "add") addChannel(it.login); else openChannel(it.login);
+    setQuery("");
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const n = flat().length;
+    if (e.key === "ArrowDown") { e.preventDefault(); setSel((sel() + 1) % Math.max(n, 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel((sel() - 1 + n) % Math.max(n, 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); pick(); }
+    else if (e.key === "F2") { e.preventDefault(); const it = flat()[sel()]; setUi("renaming", q() && it?.kind === "mine" ? it.login : ui.channel); }
+    else if (e.key === "Escape") { e.preventDefault(); if (query()) setQuery(""); else setUi("overlay", "none"); }
+  };
+
+  // ---- нажатие на плашку: канал переключается сразу при нажатии; удержание поднимает плашку для перетаскивания ----
+  const HOLD_MS = 500; // сколько держать, чтобы поднять плашку
+  const [drag, setDrag] = createSignal<{ login: string; dy: number; over: number; h: number } | null>(null);
+  const press = (e: PointerEvent, login: string) => {
+    if (e.button === 0 && e.shiftKey) { popout(login); return; } // Shift+клик — отдельное окно
+    if (e.button !== 0 || ui.renaming === login || (e.target as HTMLElement).closest(".ch-remove")) return;
+    openChannel(login, true, true); // переключение на нажатии, окно пока не закрываем
+    const y0 = e.clientY, x0 = e.clientX;
+    let lifted = false;
+    let from = -1, rowH = 46;
+    const hold = window.setTimeout(() => {
+      if (q()) return; // при фильтре порядок не меняем
+      lifted = true;
+      from = mine().indexOf(login);
+      rowH = list.querySelector<HTMLElement>(".ch-item")?.offsetHeight ?? 46;
+      document.body.classList.add("no-select");
+      setDrag({ login, dy: 0, over: from, h: rowH });
+    }, HOLD_MS);
+    const move = (ev: PointerEvent) => {
+      if (!lifted) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) clearTimeout(hold); // повёл мышь до подъёма — это не удержание
+        return;
+      }
+      const dy = ev.clientY - y0;
+      setDrag({ login, dy, h: rowH, over: Math.max(0, Math.min(mine().length - 1, from + Math.round(dy / rowH))) });
+    };
+    const up = () => {
+      clearTimeout(hold);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      if (!lifted) { setUi("overlay", "none"); return; } // обычный клик: канал уже открыт, закрываем окно
+      document.body.classList.remove("no-select");
+      const d = drag();
+      setDrag(null);
+      if (d && d.over !== from) moveChannel(login, d.over); // после перетаскивания окно остаётся открытым
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  /** Сдвиг строки во время перетаскивания: тащимая едет за мышью, остальные расступаются. */
+  const shift = (login: string, i: number) => {
+    const d = drag();
+    if (!d) return 0;
+    if (d.login === login) return d.dy;
+    const from = mine().indexOf(d.login);
+    const h = d.h;
+    if (from < d.over && i > from && i <= d.over) return -h;
+    if (from > d.over && i < from && i >= d.over) return h;
+    return 0;
+  };
+
+  return (
+    <div class="panel channels-panel glass-strong sk-red-panel" data-anim="both" classList={{ open: ui.overlay === "channels" }}>
+      <div class="ch-search">
+        <input
+          ref={input}
+          value={query()}
+          onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={onKey}
+          placeholder="Найти или добавить канал…"
+          spellcheck={false}
+        />
+        <Show when={query()}><button class="icon-btn small-x" title="Очистить" onClick={() => { setQuery(""); input.focus(); }}><Icon name="close" size={12} /></button></Show>
+      </div>
+      <div class="ch-list" ref={list}>
+        <For each={shown()} fallback={<Show when={q() && !toAdd().length}><div class="muted small pad">Ничего не нашлось</div></Show>}>
+          {(login, i) => {
+            const c = () => channels.find((x) => x.login === login) ?? { ...currentChannel(), login, display_name: login, alias: null, muted: false };
+            const renaming = () => ui.renaming === login;
+            return (
+              <div
+                class="ch-item"
+                classList={{ dragging: drag()?.login === login, moving: !!drag() }}
+                style={{ transform: `translateY(${shift(login, i())}px)` }}
+              >
+                <div
+                  class="ch-row"
+                  role="button"
+                  tabIndex={-1}
+                  classList={{ active: ui.channel === login, muted: c().muted, sel: !!q() && sel() === i() }}
+                  title="Клик — открыть, удерживать — перетащить, ПКМ — меню"
+                  onPointerDown={(e) => press(e, login)}
+                  onContextMenu={(e) => { e.preventDefault(); setUi("ctx", { kind: "channel", id: login, x: e.clientX, y: e.clientY }); }}
+                >
+                  <span class="live-dot" classList={{ on: c().live }} />
+                  <span class="ch-row-text">
+                    <Show when={renaming()} fallback={
+                      <b>
+                        {channelName(login)}<Show when={c().alias}><i class="real-name"> {c().display_name}</i></Show>
+                      </b>
+                    }>
+                      <input
+                        class="rename"
+                        value={c().alias ?? c().display_name}
+                        ref={(el) => requestAnimationFrame(() => { el.focus(); el.select(); })}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === "Enter") e.currentTarget.blur();
+                          if (e.key === "Escape") { e.currentTarget.dataset.cancel = "1"; e.currentTarget.blur(); }
+                        }}
+                        onBlur={(e) => {
+                          if (!e.currentTarget.dataset.cancel) {
+                            const v = e.currentTarget.value.trim();
+                            updateChannel(login, { alias: v && v !== c().display_name ? v : null });
+                          }
+                          setUi("renaming", null);
+                        }}
+                      />
+                    </Show>
+                    <small>{c().live ? `${c().category} · ${c().viewers}` : "не в эфире"}</small>
+                  </span>
+                  <Show when={c().unread && !c().muted}>
+                    {/* цвет счётчика = тип уведомления: ▷ пинг, □ активность, иначе нейтральный */}
+                    <span
+                      class="count"
+                      classList={{ plain: channelSignal(login) === "none" }}
+                      style={channelSignal(login) !== "none" ? { background: SIGNAL_INFO[channelSignal(login)].color } : {}}
+                      title={SIGNAL_INFO[channelSignal(login)].title}
+                    >
+                      {c().unread}
+                    </span>
+                  </Show>
+                  <button class="ch-remove" title="Убрать из профиля" onClick={(e) => { e.stopPropagation(); removeChannel(login); }}>
+                    <Icon name="close" size={12} />
+                  </button>
+                </div>
+              </div>
+            );
+          }}
+        </For>
+        <Show when={toAdd().length}>
+          <div class="panel-title">Добавить</div>
+          <For each={toAdd()}>
+            {(a, j) => (
+              <button class="ch-row add" classList={{ sel: sel() === shown().length + j() }} onClick={() => { addChannel(a.login); setQuery(""); }}>
+                <span class="plus">+</span>
+                <span class="live-dot" classList={{ on: a.live }} />
+                <span class="ch-row-text"><b>{a.name}</b><small>{a.sub}</small></span>
+              </button>
+            )}
+          </For>
+        </Show>
+      </div>
+      <div class="panel-sep" />
+      <div class="profiles">
+        <For each={profiles}>
+          {(p, i) => (
+            <button
+              class="profile-chip"
+              classList={{ active: ui.profile === i(), anon: !p.account || !!p.anonymous }}
+              onClick={() => { useProfile(i()); setUi("overlay", "channels"); }}
+              title={!p.account ? "Без аккаунта: только чтение" : p.anonymous ? `Анонимный режим (аккаунт @${accountLogin(p.account)} сохранён)` : "Аккаунт @" + accountLogin(p.account)}
+            >
+              {p.name}
+            </button>
+          )}
+        </For>
+        <button class="profile-chip add" title="Профили: создать, копировать, перенести данные" onClick={() => openSettings("profiles")}>+</button>
+      </div>
+    </div>
+  );
+}
+
+/** Зелёное: эмоуты и прочие функции (что именно — ещё решается). Выезжает от зелёной кнопки. */
+function EmotesPanel() {
+  const insert = (name: string) => setUi("draft", (d) => (d && !d.endsWith(" ") ? d + " " : d) + name + " ");
+  return (
+    <div class="panel emotes-panel glass-strong sk-green-panel" data-anim="fade" classList={{ open: ui.overlay === "emotes" }}>
+      <div class="tabs">
+        <button classList={{ on: ui.greenTab === "emotes" }} onClick={() => setUi("greenTab", "emotes")}>Эмоуты</button>
+        <button classList={{ on: ui.greenTab === "more" }} onClick={() => setUi("greenTab", "more")}>Ещё</button>
+      </div>
+      <div class="tab-body">
+        <Show when={ui.greenTab === "emotes"}>
+          <For each={emoteSets}>
+            {(s) => (
+              <section>
+                <div class="panel-title">{s.title}</div>
+                <div class="emote-grid">
+                  <For each={s.emotes}>
+                    {(e) => (
+                      <button class="emote-cell" title={e.name + (e.zero_width ? " (zero-width)" : "")} onClick={() => insert(e.name)}>
+                        <img src={e.url} alt={e.name} />
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </section>
+            )}
+          </For>
+        </Show>
+        <Show when={ui.greenTab === "more"}>
+          <div class="panel-title">Скрытое</div>
+          <button class="menu-row" disabled={!ui.pinHidden} onClick={() => setUi({ pinHidden: false, overlay: "none" })}>
+            <span>{ui.pinHidden ? "Вернуть жёлтую полосу" : "Жёлтая полоса не скрыта"}</span>
+          </button>
+          <div class="panel-title">Места под доп. функции</div>
+          <For each={["Команды и шаблоны", "Вложения / ссылки", "Ответ на сообщение", "Шёпот (whisper)"]}>
+            {(t) => <div class="menu-row placeholder"><span>{t}</span><small>идея</small></div>}
+          </For>
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+export function ChatWindow() {
+  return (
+    <div class="win-wrap" classList={{ sketch: ui.sketchColors }}>
+      <Show when={ui.win !== "open"}>
+        <div class="win-gone">
+          <b>{ui.win === "minimized" ? "Окно свёрнуто" : "Окно закрыто"}</b>
+          <span class="muted">{ui.win === "minimized" ? "Обычный клик по ✕ сворачивает." : "Shift+клик или ПКМ по ✕ закрывает."}</span>
+          <button class="pill accent" onClick={() => setUi("win", "open")}>{ui.win === "minimized" ? "Развернуть" : "Открыть снова"}</button>
+        </div>
+      </Show>
+      <div class="win" classList={{ minimized: ui.win === "minimized", closed: ui.win === "closed" }}>
+        <Feed />
+        <Pin />
+        <Header />
+        <Composer />
+        <ChannelsPanel />
+        <MorePanel />
+        <ContextMenu />
+        <EmotesPanel />
+        <Show when={ui.toast}>
+          {(t) => (
+            <div class="toast" classList={{ "with-action": !!t().action }}>
+              {t().text}
+              <Show when={t().action}>{(a) => <button onClick={() => { a().run(); setUi("toast", null); }}>{a().label}</button>}</Show>
+            </div>
+          )}
+        </Show>
+      </div>
+      <Show when={ui.userCard && ui.win === "open"}><UserCard /></Show>
+      <Show when={ui.thread && ui.win === "open"}><ThreadWindow /></Show>
+      <Show when={ui.settings !== null}><SettingsWindow /></Show>
+      <For each={ui.popouts}>{(login, i) => <ChatPopout login={login} index={i()} />}</For>
+    </div>
+  );
+}
