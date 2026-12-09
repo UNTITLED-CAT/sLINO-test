@@ -156,7 +156,7 @@ pub fn resolve_channel(channels: &[String], arg: &str) -> Option<String> {
     if let Ok(n) = arg.parse::<usize>() {
         return channels.get(n.checked_sub(1)?).cloned();
     }
-    let a = mod_profiles::normalize_channel(arg);
+    let a = mod_user::normalize_channel(arg);
     channels.iter().find(|c| **c == a).cloned().or_else(|| channels.iter().find(|c| c.starts_with(&a)).cloned())
 }
 

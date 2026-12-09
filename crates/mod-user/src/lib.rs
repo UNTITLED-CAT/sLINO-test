@@ -1,0 +1,235 @@
+//! Модуль «user»: всё, что описывает пользователя и его выбор, в одном модуле:
+//! общие настройки приложения, аккаунты Twitch с токенами и профили.
+//!
+//! Раньше это были три модуля (settings, accounts, profiles). Объединены по решению
+//! 2026-12-09: потребители (конвейер, IRC, интерфейс) зависят от одного модуля, а связанные
+//! операции (удалить аккаунт и отвязать его от профилей) выполняются атомарно внутри него.
+//! Внутри — три независимые части со своими файлами данных и своими ключами общего состояния.
+
+pub mod accounts;
+pub mod profiles;
+pub mod settings;
+pub mod store;
+
+use std::sync::Arc;
+
+pub use accounts::*;
+pub use profiles::*;
+pub use settings::*;
+
+use core_api::{BoxFuture, Ctx, Module};
+use store::TokenStore;
+
+core_api::module! {
+    static MANIFEST = {
+        name: "user",
+        depends_on: [],
+        emits: ["settings.changed", "accounts.changed", "profiles.switched", "profiles.changed"],
+        listens: [],
+        serves: [
+            "settings.get", "settings.set",
+            "accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove",
+            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
+        ],
+        calls: [],
+        reads: [],
+        writes: ["settings", "accounts.list", "profiles.active"],
+        streams: [],
+    }
+}
+
+/// Ключи общего состояния модуля.
+pub mod keys {
+    pub const SETTINGS: &str = crate::settings::STATE_KEY;
+    pub const ACCOUNTS: &str = crate::accounts::STATE_KEY;
+    pub const PROFILE: &str = crate::profiles::STATE_KEY;
+}
+
+pub struct UserModule {
+    pub validator: Arc<dyn Validator>,
+    /// Хранилище токенов; None — по умолчанию для ОС (Credential Manager на Windows).
+    pub store: Option<Arc<dyn TokenStore>>,
+}
+
+impl UserModule {
+    pub fn new() -> Self {
+        Self { validator: Arc::new(HttpValidator), store: None }
+    }
+}
+
+impl Default for UserModule {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Разбор входящего: пробуем запрос типа `$T`; если подошёл — выполняем тело и выходим из блока-метки.
+macro_rules! on {
+    ($l:lifetime, $env:ident, $T:ty, |$req:pat_param, $r:ident| $body:block) => {
+        let $env = match $env.into_request::<$T>() {
+            Ok(($req, $r)) => {
+                $body;
+                break $l;
+            }
+            Err(e) => e,
+        };
+    };
+}
+
+impl Module for UserModule {
+    fn manifest(&self) -> &'static core_api::Manifest {
+        &MANIFEST
+    }
+
+    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
+        Box::pin(async move {
+            let dir = ctx.data_dir();
+            // настройки
+            let mut set = settings::load(&dir);
+            ctx.write(keys::SETTINGS, set.clone());
+            // аккаунты
+            let store = self.store.clone().unwrap_or_else(|| store::default_store(&dir));
+            let mut acc = accounts::State { list: accounts::load_list(&dir), dir: dir.clone(), store, validator: self.validator.clone() };
+            ctx.write(keys::ACCOUNTS, acc.list.clone());
+            // профили
+            let mut prof = profiles::load(&dir);
+            let active = |s: &profiles::Store| s.profiles.iter().find(|p| p.name == s.active).cloned().unwrap();
+            ctx.write(keys::PROFILE, active(&prof));
+
+            while let Some(env) = ctx.recv().await {
+                let accounts_before = acc.list.clone();
+                let profile_before = active(&prof);
+                'h: {
+                    // ---- настройки ----
+                    on!('h, env, GetSettings, |_, r| { r.send(set.clone()) });
+                    on!('h, env, SetSetting, |req, r| {
+                        match set.with(&req.key, &req.value) {
+                            Ok(next) => {
+                                set = next;
+                                let _ = settings::save(&dir, &set);
+                                ctx.write(keys::SETTINGS, set.clone());
+                                ctx.emit(SettingsChanged(Arc::new(set.clone())));
+                                r.send(Ok(set.clone()));
+                            }
+                            Err(e) => r.send(Err(e)),
+                        }
+                    });
+
+                    // ---- аккаунты ----
+                    on!('h, env, AddLoginString, |req, r| {
+                        let res = match parse_login_string(&req.0) {
+                            Ok(info) => acc.add(info).await,
+                            Err(e) => Err(e),
+                        };
+                        r.send(res);
+                    });
+                    on!('h, env, ImportLeafyrino, |req, r| {
+                        let res = match req.0.or_else(default_leafyrino_settings) {
+                            None => Err("не найден путь к настройкам Leafyrino".to_string()),
+                            Some(p) => match import_leafyrino(&p) {
+                                Err(e) => Err(e),
+                                Ok(infos) => {
+                                    let mut added = Vec::new();
+                                    for i in infos {
+                                        if let Ok(a) = acc.add(i).await {
+                                            added.push(a);
+                                        }
+                                    }
+                                    Ok(added)
+                                }
+                            },
+                        };
+                        r.send(res);
+                    });
+                    on!('h, env, ListAccounts, |_, r| { r.send(acc.list.clone()) });
+                    on!('h, env, GetToken, |req, r| {
+                        let a = acc.list.iter().find(|a| a.user_id == req.0 || a.login == req.0.to_lowercase()).cloned();
+                        r.send(a.and_then(|a| acc.store.get(&a.user_id).ok().flatten().map(|token| TokenInfo { account: a, token })));
+                    });
+                    on!('h, env, RemoveAccount, |req, r| {
+                        // По user_id или логину; токен в хранилище лежит под user_id.
+                        let key = req.0.trim().trim_start_matches('@').to_lowercase();
+                        let found = acc.list.iter().find(|a| a.user_id == key || a.login == key).cloned();
+                        let res = found.map(|account| {
+                            acc.list.retain(|a| a.user_id != account.user_id);
+                            let _ = acc.store.delete(&account.user_id);
+                            accounts::save_list(&acc.dir, &acc.list);
+                            // Сразу отвязываем от профилей: они продолжают работать анонимно.
+                            let mut detached = Vec::new();
+                            for p in prof.profiles.iter_mut().filter(|p| p.account.as_deref() == Some(account.user_id.as_str())) {
+                                p.account = None;
+                                detached.push(p.name.clone());
+                            }
+                            if !detached.is_empty() {
+                                profiles::save(&dir, &prof);
+                            }
+                            Removed { account, detached_profiles: detached }
+                        });
+                        r.send(res);
+                    });
+
+                    // ---- профили ----
+                    on!('h, env, ListProfiles, |_, r| { r.send((prof.profiles.iter().map(|p| p.name.clone()).collect(), prof.active.clone())) });
+                    on!('h, env, CreateProfile, |req, r| {
+                        let name = req.0.trim().to_string();
+                        if name.is_empty() || prof.profiles.iter().any(|p| p.name == name) {
+                            r.send(Err(format!("профиль «{name}» уже есть или имя пустое")));
+                        } else {
+                            prof.profiles.push(Profile::named(&name));
+                            profiles::save(&dir, &prof);
+                            r.send(Ok(()));
+                        }
+                    });
+                    on!('h, env, UseProfile, |req, r| {
+                        match prof.profiles.iter().find(|p| p.name == req.0).cloned() {
+                            None => r.send(Err(format!("нет профиля «{}»", req.0))),
+                            Some(new) => {
+                                prof.active = new.name.clone();
+                                profiles::save(&dir, &prof);
+                                r.send(Ok(new));
+                            }
+                        }
+                    });
+                    on!('h, env, DeleteProfile, |req, r| {
+                        if req.0 == prof.active {
+                            r.send(Err("нельзя удалить активный профиль".into()));
+                        } else if !prof.profiles.iter().any(|p| p.name == req.0) {
+                            r.send(Err(format!("нет профиля «{}»", req.0)));
+                        } else {
+                            prof.profiles.retain(|p| p.name != req.0);
+                            profiles::save(&dir, &prof);
+                            r.send(Ok(()));
+                        }
+                    });
+                    if let Ok((req, r)) = env.into_request::<EditProfile>() {
+                        let idx = prof.profiles.iter().position(|p| p.name == prof.active).unwrap();
+                        let mut new = prof.profiles[idx].clone();
+                        match apply(&mut new, req.0) {
+                            Err(e) => r.send(Err(e)),
+                            Ok(()) => {
+                                prof.profiles[idx] = new.clone();
+                                profiles::save(&dir, &prof);
+                                r.send(Ok(new));
+                            }
+                        }
+                    }
+                }
+
+                // События и общее состояние — по факту изменений, в одном месте.
+                if acc.list != accounts_before {
+                    ctx.write(keys::ACCOUNTS, acc.list.clone());
+                    ctx.emit(AccountsChanged(Arc::new(acc.list.clone())));
+                }
+                let profile_now = active(&prof);
+                if profile_now.name != profile_before.name {
+                    ctx.write(keys::PROFILE, profile_now.clone());
+                    ctx.emit(ProfileSwitched { old: Arc::new(profile_before), new: Arc::new(profile_now) });
+                } else if profile_now != profile_before {
+                    ctx.write(keys::PROFILE, profile_now.clone());
+                    ctx.emit(ProfileChanged { old: Arc::new(profile_before), new: Arc::new(profile_now) });
+                }
+            }
+            Ok(())
+        })
+    }
+}

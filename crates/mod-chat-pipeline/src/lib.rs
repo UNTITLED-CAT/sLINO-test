@@ -12,10 +12,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use core_api::pipeline::Pipeline;
 use core_api::{BoxFuture, Ctx, Module, Request};
-use mod_accounts::Account;
+use mod_user::Account;
 use core_api::emotes::{EmoteIndex, EmoteSetLoaded};
-use mod_profiles::{Profile, ProfileSwitched};
-use mod_settings::Settings;
+use mod_user::{Profile, ProfileSwitched};
+use mod_user::Settings;
 use mod_twitch_irc::parser::IrcMessage;
 use mod_twitch_irc::IrcLine;
 use model::*;
@@ -24,7 +24,7 @@ use steps::{Draft, Snap};
 core_api::module! {
     static MANIFEST = {
         name: "chat-pipeline",
-        depends_on: ["settings", "accounts", "profiles", "twitch-irc"],
+        depends_on: ["user", "twitch-irc"],
         emits: [],
         listens: ["irc.message", "profiles.switched", "emotes.set"],
         serves: ["chat.history"],
@@ -180,7 +180,7 @@ impl Processor {
     }
 
     pub fn history(&self, channel: &str, limit: usize) -> Vec<Arc<ChatMessage>> {
-        let ch = mod_profiles::normalize_channel(channel);
+        let ch = mod_user::normalize_channel(channel);
         self.history.get(&ch).map(|h| h.iter().skip(h.len().saturating_sub(limit)).cloned().collect()).unwrap_or_default()
     }
 
@@ -202,12 +202,12 @@ impl Processor {
 
 /// Снимок состояния для шагов. Индекс эмоутов собирает сам конвейер из событий `emotes.set`.
 pub fn snapshot(ctx: &Ctx, emotes: &Arc<EmoteIndex>) -> Snap {
-    let profile = ctx.read::<Profile>(mod_profiles::STATE_KEY).unwrap_or_default();
+    let profile = ctx.read::<Profile>(mod_user::keys::PROFILE).unwrap_or_default();
     let self_login = profile.account.as_ref().and_then(|id| {
-        ctx.read::<Vec<Account>>(mod_accounts::STATE_KEY).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone()))
+        ctx.read::<Vec<Account>>(mod_user::keys::ACCOUNTS).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone()))
     });
     Snap {
-        settings: ctx.read::<Settings>(mod_settings::STATE_KEY).unwrap_or_default(),
+        settings: ctx.read::<Settings>(mod_user::keys::SETTINGS).unwrap_or_default(),
         profile,
         emotes: Some(emotes.clone()),
         self_login,

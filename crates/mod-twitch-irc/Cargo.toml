@@ -5,8 +5,7 @@ edition.workspace = true
 
 [dependencies]
 core-api.workspace = true
-mod-accounts.workspace = true
-mod-profiles.workspace = true
+mod-user.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -5,9 +5,7 @@ edition.workspace = true
 
 [dependencies]
 core-api.workspace = true
-mod-settings.workspace = true
-mod-accounts.workspace = true
-mod-profiles.workspace = true
+mod-user.workspace = true
 mod-twitch-irc.workspace = true
 tokio.workspace = true
 serde.workspace = true

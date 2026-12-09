@@ -7,20 +7,6 @@ use std::sync::Arc;
 use core_api::emotes::{Emote, EmoteMap};
 use serde::Deserialize;
 
-core_api::module! {
-    static MANIFEST = {
-        name: "emotes-ffz",
-        depends_on: [],
-        emits: ["emotes.set"],
-        listens: ["irc.room"],
-        serves: [],
-        calls: [],
-        reads: [],
-        writes: [],
-        streams: [],
-    }
-}
-
 pub const API: &str = "https://api.frankerfacez.com/v1";
 
 #[derive(Deserialize)]
@@ -101,9 +87,6 @@ impl Default for Ffz {
 }
 
 impl crate::Provider for Ffz {
-    fn manifest(&self) -> &'static core_api::Manifest {
-        &MANIFEST
-    }
     fn name(&self) -> &'static str {
         "ffz"
     }

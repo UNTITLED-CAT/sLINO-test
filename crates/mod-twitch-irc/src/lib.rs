@@ -11,8 +11,8 @@ use std::time::Instant;
 
 use conn::{ConnCmd, ConnConfig, ConnEvent, ConnKind, ConnState};
 use core_api::{BoxFuture, Ctx, Envelope, Event, Module, Request};
-use mod_accounts::GetToken;
-use mod_profiles::{channel_diff, Profile, ProfileChanged, ProfileSwitched};
+use mod_user::GetToken;
+use mod_user::{channel_diff, Profile, ProfileChanged, ProfileSwitched};
 use parser::IrcMessage;
 use ratelimit::{SendLimiter, MAX_MESSAGE_LEN};
 use tokio::sync::mpsc;
@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 core_api::module! {
     static MANIFEST = {
         name: "twitch-irc",
-        depends_on: ["accounts", "profiles"],
+        depends_on: ["user"],
         emits: ["irc.message", "irc.connection", "irc.room", "irc.self_state"],
         listens: ["profiles.switched", "profiles.changed"],
         serves: ["irc.send"],
@@ -172,7 +172,7 @@ impl St {
         if !w.connected {
             return Err("соединение записи ещё не готово".into());
         }
-        let ch = mod_profiles::normalize_channel(&req.channel);
+        let ch = mod_user::normalize_channel(&req.channel);
         if !self.channels.contains(&ch) {
             return Err(format!("канала {ch} нет в профиле"));
         }
@@ -197,7 +197,7 @@ impl Module for TwitchIrcModule {
     fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
         Box::pin(async move {
             let (events_tx, mut events_rx) = mpsc::unbounded_channel();
-            let profile = ctx.read::<Profile>(mod_profiles::STATE_KEY).map(|p| (*p).clone()).unwrap_or_default();
+            let profile = ctx.read::<Profile>(mod_user::keys::PROFILE).map(|p| (*p).clone()).unwrap_or_default();
             let read = conn::spawn(ConnConfig { url: self.url.clone(), kind: ConnKind::Read, login: None, channels: profile.channels.clone() }, events_tx.clone());
             let mut st = St {
                 url: self.url.clone(),

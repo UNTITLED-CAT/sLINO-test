@@ -6,20 +6,6 @@ use std::sync::Arc;
 use core_api::emotes::{Emote, EmoteMap};
 use serde::Deserialize;
 
-core_api::module! {
-    static MANIFEST = {
-        name: "emotes-bttv",
-        depends_on: [],
-        emits: ["emotes.set"],
-        listens: ["irc.room"],
-        serves: [],
-        calls: [],
-        reads: [],
-        writes: [],
-        streams: [],
-    }
-}
-
 pub const API: &str = "https://api.betterttv.net/3/cached";
 
 /// Глобальные zero-width эмоуты BTTV (BttvEmotes.cpp:38).
@@ -76,9 +62,6 @@ impl Default for Bttv {
 }
 
 impl crate::Provider for Bttv {
-    fn manifest(&self) -> &'static core_api::Manifest {
-        &MANIFEST
-    }
     fn name(&self) -> &'static str {
         "bttv"
     }

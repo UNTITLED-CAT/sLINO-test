@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use core_api::{BoxFuture, Ctx, Envelope, Module, StreamSubscriber};
-use mod_accounts::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
+use mod_user::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
 use mod_chat_pipeline::model::{ChatItem, ChatMessage, MessageKind};
 use mod_chat_pipeline::ChatHistory;
 use core_api::emotes::EmoteSetLoaded;
-use mod_profiles::{CreateProfile, DeleteProfile, Edit, EditProfile, ForgetAccount, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
-use mod_settings::{SetSetting, Settings};
+use mod_user::{CreateProfile, DeleteProfile, Edit, EditProfile, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
+use mod_user::{SetSetting, Settings};
 use mod_twitch_irc::conn::{ConnKind, ConnState};
 use mod_twitch_irc::{ConnectionChanged, SendMessage};
 use tokio::sync::{mpsc, oneshot};
@@ -23,13 +23,13 @@ use crate::render::{self, Style, GREY, RESET};
 core_api::module! {
     static MANIFEST = {
         name: "cli-bridge",
-        depends_on: ["settings", "accounts", "profiles", "twitch-irc", "chat-pipeline"],
+        depends_on: ["user", "twitch-irc", "chat-pipeline"],
         emits: [],
         listens: ["irc.connection", "profiles.switched", "emotes.set"],
         serves: [],
         calls: [
             "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
-            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.forget_account",
+            "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
             "irc.send", "chat.history"
         ],
         reads: ["settings", "profiles.active", "accounts.list"],
@@ -125,7 +125,7 @@ fn osc8(style: &Style, url: &str, text: &str) -> String {
 
 impl St {
     fn style(&self, ctx: &Ctx) -> (Style, Arc<Settings>) {
-        let s = ctx.read::<Settings>(mod_settings::STATE_KEY).unwrap_or_default();
+        let s = ctx.read::<Settings>(mod_user::keys::SETTINGS).unwrap_or_default();
         let color = self.opts.color.unwrap_or(s.colors) && !self.opts.json;
         let links = self.opts.links.unwrap_or(s.links) && !self.opts.json;
         (Style { color, links, timestamps: s.timestamps, badges: s.badges }, s)
@@ -151,11 +151,11 @@ impl St {
     }
 
     fn profile(&self, ctx: &Ctx) -> Arc<Profile> {
-        ctx.read::<Profile>(mod_profiles::STATE_KEY).unwrap_or_default()
+        ctx.read::<Profile>(mod_user::keys::PROFILE).unwrap_or_default()
     }
 
     fn accounts(&self, ctx: &Ctx) -> Arc<Vec<Account>> {
-        ctx.read::<Vec<Account>>(mod_accounts::STATE_KEY).unwrap_or_default()
+        ctx.read::<Vec<Account>>(mod_user::keys::ACCOUNTS).unwrap_or_default()
     }
 
     fn account_label(&self, ctx: &Ctx, p: &Profile) -> String {
@@ -303,8 +303,8 @@ impl St {
                 None => self.warn(ctx, &format!("нет аккаунта {login}. /accounts — список, /login — добавить")),
             },
             Cmd::RemoveAccount(login) => match ctx.call(RemoveAccount(login.clone())).await {
-                Ok(Some(acc)) => {
-                    let detached = ctx.call(ForgetAccount(acc.user_id.clone())).await.unwrap_or_default();
+                Ok(Some(removed)) => {
+                    let (acc, detached) = (removed.account, removed.detached_profiles);
                     let tail = if detached.is_empty() { String::new() } else { format!(" Профили без аккаунта (читают анонимно): {}.", detached.join(", ")) };
                     self.note(ctx, &format!("Аккаунт {} удалён, токен стёрт из хранилища.{tail}", acc.login));
                 }
@@ -332,7 +332,7 @@ impl St {
                 let mut last = None;
                 for c in chs {
                     if self.edit(ctx, Edit::Join(c.clone()), "").await.is_some() {
-                        last = Some(mod_profiles::normalize_channel(&c));
+                        last = Some(mod_user::normalize_channel(&c));
                     }
                 }
                 if let Some(c) = last {
@@ -341,7 +341,7 @@ impl St {
                 }
             }
             Cmd::Part(c) => {
-                let Some(c) = c.map(|c| mod_profiles::normalize_channel(&c)).or(profile.active_channel.clone()) else {
+                let Some(c) = c.map(|c| mod_user::normalize_channel(&c)).or(profile.active_channel.clone()) else {
                     return self.warn(ctx, "нет активного канала");
                 };
                 if let Some(p) = self.edit(ctx, Edit::Part(c.clone()), &format!("Вышли из #{c}")).await {
@@ -599,7 +599,7 @@ impl Module for CliBridge {
             let mut chat = subscribe(&ctx).await.ok_or_else(|| anyhow::anyhow!("поток chat не открыт"))?;
             // Даём модулям записать начальное состояние.
             for _ in 0..100 {
-                if ctx.read::<Profile>(mod_profiles::STATE_KEY).is_some() && ctx.read::<Settings>(mod_settings::STATE_KEY).is_some() {
+                if ctx.read::<Profile>(mod_user::keys::PROFILE).is_some() && ctx.read::<Settings>(mod_user::keys::SETTINGS).is_some() {
                     break;
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;

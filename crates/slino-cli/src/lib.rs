@@ -8,20 +8,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use core_runtime::{Builder, Runtime};
-use mod_emotes::ProviderModule;
 
 /// Модули, которые в тестах заменяются (сеть, хранилище токенов).
 pub struct Deps {
-    pub accounts: mod_accounts::AccountsModule,
+    pub user: mod_user::UserModule,
     pub irc: mod_twitch_irc::TwitchIrcModule,
-    pub seventv: mod_emotes::SevenTv,
-    pub bttv: mod_emotes::Bttv,
-    pub ffz: mod_emotes::Ffz,
+    pub emotes: mod_emotes::EmotesModule,
 }
 
 impl Default for Deps {
     fn default() -> Self {
-        Self { accounts: mod_accounts::AccountsModule::new(), irc: mod_twitch_irc::TwitchIrcModule::new(), seventv: Default::default(), bttv: Default::default(), ffz: Default::default() }
+        Self { user: mod_user::UserModule::new(), irc: mod_twitch_irc::TwitchIrcModule::new(), emotes: mod_emotes::EmotesModule::standard() }
     }
 }
 
@@ -33,13 +30,9 @@ pub fn build(data_dir: &Path, bridge: Option<bridge::CliBridge>) -> anyhow::Resu
 pub fn build_with(data_dir: &Path, deps: Deps, bridge: Option<bridge::CliBridge>) -> anyhow::Result<Arc<Runtime>> {
     std::fs::create_dir_all(data_dir)?;
     let mut b = Builder::new(data_dir.to_path_buf())
-        .module(mod_settings::SettingsModule)
-        .module(deps.accounts)
-        .module(mod_profiles::ProfilesModule)
+        .module(deps.user)
         .module(deps.irc)
-        .module(ProviderModule::new(deps.seventv))
-        .module(ProviderModule::new(deps.bttv))
-        .module(ProviderModule::new(deps.ffz))
+        .module(deps.emotes)
         .module(mod_chat_pipeline::ChatPipelineModule);
     if let Some(br) = bridge {
         b = b.module(br);

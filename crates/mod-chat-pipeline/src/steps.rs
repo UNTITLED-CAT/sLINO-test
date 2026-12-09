@@ -6,8 +6,8 @@ use std::sync::Arc;
 use core_api::pipeline::{Step, StepOutcome};
 use core_api::StepDecl;
 use core_api::emotes::EmoteIndex;
-use mod_profiles::Profile;
-use mod_settings::Settings;
+use mod_user::Profile;
+use mod_user::Settings;
 use mod_twitch_irc::parser::IrcMessage;
 
 use crate::colors::{contains_word, merge_highlights, resolve_name_color, Hit};

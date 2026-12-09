@@ -5,20 +5,6 @@ use std::sync::Arc;
 use core_api::emotes::{Emote, EmoteMap};
 use serde::Deserialize;
 
-core_api::module! {
-    static MANIFEST = {
-        name: "emotes-7tv",
-        depends_on: [],
-        emits: ["emotes.set"],
-        listens: ["irc.room"],
-        serves: [],
-        calls: [],
-        reads: [],
-        writes: [],
-        streams: [],
-    }
-}
-
 pub const API: &str = "https://7tv.io/v3";
 
 #[derive(Deserialize)]
@@ -89,9 +75,6 @@ impl Default for SevenTv {
 }
 
 impl crate::Provider for SevenTv {
-    fn manifest(&self) -> &'static core_api::Manifest {
-        &MANIFEST
-    }
     fn name(&self) -> &'static str {
         "7tv"
     }

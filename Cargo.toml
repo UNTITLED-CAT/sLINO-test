@@ -4,9 +4,7 @@ members = [
     "crates/core-api",
     "crates/core-runtime",
     "crates/inspector",
-    "crates/mod-settings",
-    "crates/mod-accounts",
-    "crates/mod-profiles",
+    "crates/mod-user",
     "crates/mod-twitch-irc",
     "crates/mod-emotes",
     "crates/mod-chat-pipeline",
@@ -22,9 +20,7 @@ license = "MIT"
 core-api = { path = "crates/core-api" }
 core-runtime = { path = "crates/core-runtime" }
 inspector = { path = "crates/inspector" }
-mod-settings = { path = "crates/mod-settings" }
-mod-accounts = { path = "crates/mod-accounts" }
-mod-profiles = { path = "crates/mod-profiles" }
+mod-user = { path = "crates/mod-user" }
 mod-twitch-irc = { path = "crates/mod-twitch-irc" }
 mod-emotes = { path = "crates/mod-emotes" }
 mod-chat-pipeline = { path = "crates/mod-chat-pipeline" }

@@ -14,9 +14,7 @@ path = "src/main.rs"
 [dependencies]
 core-api.workspace = true
 core-runtime.workspace = true
-mod-settings.workspace = true
-mod-accounts.workspace = true
-mod-profiles.workspace = true
+mod-user.workspace = true
 mod-twitch-irc.workspace = true
 mod-emotes.workspace = true
 mod-chat-pipeline.workspace = true

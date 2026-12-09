@@ -7,8 +7,8 @@ use mod_chat_pipeline::model::*;
 use mod_chat_pipeline::steps::{build_fragments, Snap};
 use mod_chat_pipeline::Processor;
 use core_api::emotes::{Emote, EmoteIndex, EmoteMap, EmoteScope, EmoteSetLoaded};
-use mod_profiles::{HighlightRule, Profile};
-use mod_settings::Settings;
+use mod_user::{HighlightRule, Profile};
+use mod_user::Settings;
 use mod_twitch_irc::parser::parse;
 
 // ---------- ссылки: кейсы из tests/src/LinkParser.cpp Leafyrino ----------

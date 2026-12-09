@@ -694,29 +694,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "mod-accounts"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "core-api",
- "keyring",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "mod-chat-pipeline"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "core-api",
  "core-runtime",
- "mod-accounts",
- "mod-profiles",
- "mod-settings",
  "mod-twitch-irc",
+ "mod-user",
  "serde",
  "serde_json",
  "tokio",
@@ -736,28 +721,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mod-profiles"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "core-api",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "mod-settings"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "core-api",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
 name = "mod-twitch-irc"
 version = "0.1.0"
 dependencies = [
@@ -765,12 +728,24 @@ dependencies = [
  "core-api",
  "core-runtime",
  "futures-util",
- "mod-accounts",
- "mod-profiles",
+ "mod-user",
  "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "mod-user"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "core-api",
+ "keyring",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -1271,12 +1246,10 @@ dependencies = [
  "core-api",
  "core-runtime",
  "futures-util",
- "mod-accounts",
  "mod-chat-pipeline",
  "mod-emotes",
- "mod-profiles",
- "mod-settings",
  "mod-twitch-irc",
+ "mod-user",
  "serde",
  "serde_json",
  "tokio",

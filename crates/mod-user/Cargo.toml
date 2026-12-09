@@ -1,5 +1,5 @@
 [package]
-name = "mod-profiles"
+name = "mod-user"
 version.workspace = true
 edition.workspace = true
 
@@ -9,3 +9,7 @@ tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
+reqwest.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }

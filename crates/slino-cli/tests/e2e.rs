@@ -6,9 +6,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use mod_accounts::store::MemoryStore;
-use mod_accounts::{AccountsModule, NoValidator};
-use mod_emotes::{Bttv, Ffz, SevenTv};
+use mod_user::store::MemoryStore;
+use mod_user::{NoValidator, UserModule};
+use mod_emotes::{Bttv, EmotesModule, Ffz, SevenTv};
 use mod_twitch_irc::TwitchIrcModule;
 use slino_cli::bridge::{CliBridge, Clipboard, Options, Printer};
 use tokio::net::TcpListener;
@@ -130,11 +130,13 @@ async fn cli_end_to_end() {
     };
     let tokens = Arc::new(MemoryStore::default());
     let deps = slino_cli::Deps {
-        accounts: AccountsModule { validator: Arc::new(NoValidator), store: Some(tokens.clone()) },
+        user: UserModule { validator: Arc::new(NoValidator), store: Some(tokens.clone()) },
         irc: TwitchIrcModule { url },
-        seventv: SevenTv { api: "http://127.0.0.1:9".into() },
-        bttv: Bttv { api: bttv_url },
-        ffz: Ffz { api: "http://127.0.0.1:9".into() },
+        emotes: EmotesModule::with(vec![
+            Arc::new(SevenTv { api: "http://127.0.0.1:9".into() }),
+            Arc::new(Bttv { api: bttv_url }),
+            Arc::new(Ffz { api: "http://127.0.0.1:9".into() }),
+        ]),
     };
     let rt = slino_cli::build_with(&dir, deps, Some(bridge)).unwrap();
 
@@ -189,7 +191,7 @@ async fn cli_end_to_end() {
     }
 
     // 5б. Удаление аккаунта: токен стёрт, профиль default отвязан и при возврате читает анонимно.
-    use mod_accounts::store::TokenStore;
+    use mod_user::store::TokenStore;
     assert!(tokens.get("777").unwrap().is_some());
     tx.send("/account del @Bobr".into()).unwrap();
     wait_for(&out, "Аккаунт bobr удалён, токен стёрт из хранилища. Профили без аккаунта (читают анонимно): default.").await;

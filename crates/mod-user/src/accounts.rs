@@ -1,33 +1,17 @@
-//! Модуль «accounts»: аккаунты Twitch и их токены.
+//! Часть «accounts» модуля user: аккаунты Twitch и их токены.
 //! Источники токенов: строка с chatterino.com/client_login, импорт из Leafyrino.
 //! Токены — в Windows Credential Manager (на других ОС — файл в папке данных).
-
-pub mod store;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use core_api::{BoxFuture, Ctx, Event, Module, Request};
+use core_api::{BoxFuture, Event, Request};
 use serde::{Deserialize, Serialize};
-use store::TokenStore;
-
-core_api::module! {
-    static MANIFEST = {
-        name: "accounts",
-        depends_on: [],
-        emits: ["accounts.changed"],
-        listens: [],
-        serves: ["accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove"],
-        calls: [],
-        reads: [],
-        writes: ["accounts.list"],
-        streams: [],
-    }
-}
+use crate::store::TokenStore;
 
 pub const LOGIN_URL: &str = "https://chatterino.com/client_login";
-pub const STATE_KEY: &str = "accounts.list";
+pub(crate) const STATE_KEY: &str = "accounts.list";
 
 /// Аккаунт без токена (токен лежит в хранилище).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -159,10 +143,17 @@ impl Request for GetToken {
     type Response = Option<TokenInfo>;
 }
 
+/// Удалить аккаунт (по user_id или логину): токен стирается, профили с ним становятся анонимными.
 pub struct RemoveAccount(pub String);
+#[derive(Debug, Clone)]
+pub struct Removed {
+    pub account: Account,
+    /// Профили, от которых отвязан аккаунт.
+    pub detached_profiles: Vec<String>,
+}
 impl Request for RemoveAccount {
     const NAME: &'static str = "accounts.remove";
-    type Response = Option<Account>;
+    type Response = Option<Removed>;
 }
 
 #[derive(Debug, Clone)]
@@ -171,48 +162,29 @@ impl Event for AccountsChanged {
     const NAME: &'static str = "accounts.changed";
 }
 
-// ---- модуль ----
-
-pub struct AccountsModule {
-    pub validator: Arc<dyn Validator>,
-    pub store: Option<Arc<dyn TokenStore>>,
-}
-
-impl AccountsModule {
-    pub fn new() -> Self {
-        Self { validator: Arc::new(HttpValidator), store: None }
-    }
-}
-
-impl Default for AccountsModule {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 fn list_path(dir: &Path) -> PathBuf {
     dir.join("accounts.json")
 }
 
-fn load_list(dir: &Path) -> Vec<Account> {
+pub(crate) fn load_list(dir: &Path) -> Vec<Account> {
     std::fs::read_to_string(list_path(dir)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
-fn save_list(dir: &Path, l: &[Account]) {
+pub(crate) fn save_list(dir: &Path, l: &[Account]) {
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(list_path(dir), serde_json::to_string_pretty(l).unwrap());
 }
 
-struct State {
-    dir: PathBuf,
-    list: Vec<Account>,
-    store: Arc<dyn TokenStore>,
-    validator: Arc<dyn Validator>,
+pub(crate) struct State {
+    pub dir: PathBuf,
+    pub list: Vec<Account>,
+    pub store: Arc<dyn TokenStore>,
+    pub validator: Arc<dyn Validator>,
 }
 
 impl State {
     /// Добавить аккаунт. Токен проверяется в Twitch; если проверка недоступна — принимаем как есть.
-    async fn add(&mut self, info: LoginInfo) -> Result<Account, String> {
+    pub async fn add(&mut self, info: LoginInfo) -> Result<Account, String> {
         let mut acc = Account { user_id: info.user_id.clone(), login: info.username.to_lowercase(), client_id: info.client_id.clone() };
         match self.validator.validate(info.oauth_token.clone()).await {
             Ok(v) => {
@@ -230,92 +202,6 @@ impl State {
         self.list.push(acc.clone());
         save_list(&self.dir, &self.list);
         Ok(acc)
-    }
-}
-
-impl Module for AccountsModule {
-    fn manifest(&self) -> &'static core_api::Manifest {
-        &MANIFEST
-    }
-
-    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
-        Box::pin(async move {
-            let dir = ctx.data_dir();
-            let store = self.store.clone().unwrap_or_else(|| store::default_store(&dir));
-            let mut st = State { list: load_list(&dir), dir, store, validator: self.validator.clone() };
-            ctx.write(STATE_KEY, st.list.clone());
-            while let Some(env) = ctx.recv().await {
-                let before = st.list.clone();
-                let env = match env.into_request::<AddLoginString>() {
-                    Ok((req, r)) => {
-                        let res = match parse_login_string(&req.0) {
-                            Ok(info) => st.add(info).await,
-                            Err(e) => Err(e),
-                        };
-                        r.send(res);
-                        None
-                    }
-                    Err(e) => Some(e),
-                };
-                let env = match env.map(|e| e.into_request::<ImportLeafyrino>()) {
-                    Some(Ok((req, r))) => {
-                        let path = req.0.or_else(default_leafyrino_settings);
-                        let res = match path {
-                            None => Err("не найден путь к настройкам Leafyrino".to_string()),
-                            Some(p) => match import_leafyrino(&p) {
-                                Err(e) => Err(e),
-                                Ok(infos) => {
-                                    let mut added = Vec::new();
-                                    for i in infos {
-                                        if let Ok(a) = st.add(i).await {
-                                            added.push(a);
-                                        }
-                                    }
-                                    Ok(added)
-                                }
-                            },
-                        };
-                        r.send(res);
-                        None
-                    }
-                    Some(Err(e)) => Some(e),
-                    None => None,
-                };
-                let env = match env.map(|e| e.into_request::<ListAccounts>()) {
-                    Some(Ok((_, r))) => {
-                        r.send(st.list.clone());
-                        None
-                    }
-                    Some(Err(e)) => Some(e),
-                    None => None,
-                };
-                let env = match env.map(|e| e.into_request::<GetToken>()) {
-                    Some(Ok((req, r))) => {
-                        let acc = st.list.iter().find(|a| a.user_id == req.0 || a.login == req.0.to_lowercase()).cloned();
-                        r.send(acc.and_then(|a| st.store.get(&a.user_id).ok().flatten().map(|token| TokenInfo { account: a, token })));
-                        None
-                    }
-                    Some(Err(e)) => Some(e),
-                    None => None,
-                };
-                if let Some(Ok((req, r))) = env.map(|e| e.into_request::<RemoveAccount>()) {
-                    // Удаляем по user_id или логину; токен в хранилище лежит под user_id.
-                    let key = req.0.trim().trim_start_matches('@').to_lowercase();
-                    let found = st.list.iter().find(|a| a.user_id == key || a.login == key).cloned();
-                    if let Some(acc) = &found {
-                        st.list.retain(|a| a.user_id != acc.user_id);
-                        let _ = st.store.delete(&acc.user_id);
-                        save_list(&st.dir, &st.list);
-                    }
-                    r.send(found);
-                }
-                if st.list != before {
-                    ctx.write(STATE_KEY, st.list.clone());
-                    ctx.emit(AccountsChanged(Arc::new(st.list.clone())));
-                }
-            }
-            Ok(())
-        })
     }
 }
 

@@ -1,28 +1,14 @@
-//! Модуль «profiles»: профиль = аккаунт + свои каналы, хайлайты, игноры, цвета ников.
+//! Часть «profiles» модуля user: профиль = аккаунт + свои каналы, хайлайты, игноры, цвета ников.
 //! Профили изолированы: переключение закрывает каналы прошлого профиля.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use core_api::{BoxFuture, Ctx, Event, Module, Request};
+use core_api::{Event, Request};
 use serde::{Deserialize, Serialize};
 
-core_api::module! {
-    static MANIFEST = {
-        name: "profiles",
-        depends_on: [],
-        emits: ["profiles.switched", "profiles.changed"],
-        listens: [],
-        serves: ["profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.forget_account"],
-        calls: [],
-        reads: [],
-        writes: ["profiles.active"],
-        streams: [],
-    }
-}
-
-pub const STATE_KEY: &str = "profiles.active";
+pub(crate) const STATE_KEY: &str = "profiles.active";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HighlightRule {
@@ -60,9 +46,9 @@ impl Profile {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Store {
-    active: String,
-    profiles: Vec<Profile>,
+pub(crate) struct Store {
+    pub active: String,
+    pub profiles: Vec<Profile>,
 }
 
 impl Default for Store {
@@ -201,12 +187,6 @@ impl Request for DeleteProfile {
 
 pub struct EditProfile(pub Edit);
 
-/// Аккаунт удалён: отвязать его от всех профилей (они становятся анонимными). Ответ — имена профилей.
-pub struct ForgetAccount(pub String);
-impl Request for ForgetAccount {
-    const NAME: &'static str = "profiles.forget_account";
-    type Response = Vec<String>;
-}
 impl Request for EditProfile {
     const NAME: &'static str = "profiles.edit";
     type Response = Result<Profile, String>;
@@ -230,15 +210,11 @@ impl Event for ProfileChanged {
     const NAME: &'static str = "profiles.changed";
 }
 
-// ---- модуль ----
-
-pub struct ProfilesModule;
-
 fn path(dir: &Path) -> PathBuf {
     dir.join("profiles.json")
 }
 
-fn load(dir: &Path) -> Store {
+pub(crate) fn load(dir: &Path) -> Store {
     let mut s: Store = std::fs::read_to_string(path(dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     if s.profiles.is_empty() {
         s = Store::default();
@@ -249,120 +225,9 @@ fn load(dir: &Path) -> Store {
     s
 }
 
-fn save(dir: &Path, s: &Store) {
+pub(crate) fn save(dir: &Path, s: &Store) {
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(path(dir), serde_json::to_string_pretty(s).unwrap());
-}
-
-impl Module for ProfilesModule {
-    fn manifest(&self) -> &'static core_api::Manifest {
-        &MANIFEST
-    }
-
-    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
-        Box::pin(async move {
-            let dir = ctx.data_dir();
-            let mut s = load(&dir);
-            let active = |s: &Store| s.profiles.iter().find(|p| p.name == s.active).cloned().unwrap();
-            ctx.write(STATE_KEY, active(&s));
-            while let Some(env) = ctx.recv().await {
-                let env = match env.into_request::<ListProfiles>() {
-                    Ok((_, r)) => {
-                        r.send((s.profiles.iter().map(|p| p.name.clone()).collect(), s.active.clone()));
-                        continue;
-                    }
-                    Err(e) => e,
-                };
-                let env = match env.into_request::<CreateProfile>() {
-                    Ok((req, r)) => {
-                        let name = req.0.trim().to_string();
-                        if name.is_empty() || s.profiles.iter().any(|p| p.name == name) {
-                            r.send(Err(format!("профиль «{name}» уже есть или имя пустое")));
-                        } else {
-                            s.profiles.push(Profile::named(&name));
-                            save(&dir, &s);
-                            r.send(Ok(()));
-                        }
-                        continue;
-                    }
-                    Err(e) => e,
-                };
-                let env = match env.into_request::<UseProfile>() {
-                    Ok((req, r)) => {
-                        match s.profiles.iter().find(|p| p.name == req.0).cloned() {
-                            None => r.send(Err(format!("нет профиля «{}»", req.0))),
-                            Some(new) => {
-                                let old = active(&s);
-                                s.active = new.name.clone();
-                                save(&dir, &s);
-                                ctx.write(STATE_KEY, new.clone());
-                                if old.name != new.name {
-                                    ctx.emit(ProfileSwitched { old: Arc::new(old), new: Arc::new(new.clone()) });
-                                }
-                                r.send(Ok(new));
-                            }
-                        }
-                        continue;
-                    }
-                    Err(e) => e,
-                };
-                let env = match env.into_request::<DeleteProfile>() {
-                    Ok((req, r)) => {
-                        if req.0 == s.active {
-                            r.send(Err("нельзя удалить активный профиль".into()));
-                        } else if !s.profiles.iter().any(|p| p.name == req.0) {
-                            r.send(Err(format!("нет профиля «{}»", req.0)));
-                        } else {
-                            s.profiles.retain(|p| p.name != req.0);
-                            save(&dir, &s);
-                            r.send(Ok(()));
-                        }
-                        continue;
-                    }
-                    Err(e) => e,
-                };
-                let env = match env.into_request::<ForgetAccount>() {
-                    Ok((req, r)) => {
-                        let old = active(&s);
-                        let mut names = Vec::new();
-                        for p in s.profiles.iter_mut().filter(|p| p.account.as_deref() == Some(req.0.as_str())) {
-                            p.account = None;
-                            names.push(p.name.clone());
-                        }
-                        if !names.is_empty() {
-                            save(&dir, &s);
-                            let new = active(&s);
-                            if old != new {
-                                ctx.write(STATE_KEY, new.clone());
-                                ctx.emit(ProfileChanged { old: Arc::new(old), new: Arc::new(new) });
-                            }
-                        }
-                        r.send(names);
-                        continue;
-                    }
-                    Err(e) => e,
-                };
-                if let Ok((req, r)) = env.into_request::<EditProfile>() {
-                    let idx = s.profiles.iter().position(|p| p.name == s.active).unwrap();
-                    let old = s.profiles[idx].clone();
-                    let mut new = old.clone();
-                    match apply(&mut new, req.0) {
-                        Err(e) => r.send(Err(e)),
-                        Ok(()) => {
-                            s.profiles[idx] = new.clone();
-                            save(&dir, &s);
-                            ctx.write(STATE_KEY, new.clone());
-                            if old != new {
-                                ctx.emit(ProfileChanged { old: Arc::new(old), new: Arc::new(new.clone()) });
-                            }
-                            r.send(Ok(new));
-                        }
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
 }
 
 #[cfg(test)]
