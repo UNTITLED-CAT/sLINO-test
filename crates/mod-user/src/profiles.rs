@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const STATE_KEY: &str = "profiles.active";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
 pub struct HighlightRule {
     /// Слово или фраза (без учёта регистра).
     pub pattern: String,
@@ -22,7 +23,8 @@ pub struct HighlightRule {
     pub sound: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
+#[ts(export)]
 #[serde(default)]
 pub struct Profile {
     pub name: String,

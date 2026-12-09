@@ -1,8 +1,10 @@
 //! Модель обработанного сообщения: её получают мосты интерфейса (CLI, позже Tauri).
 
 use serde::Serialize;
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum MessageKind {
     /// Обычное сообщение.
@@ -15,7 +17,8 @@ pub enum MessageKind {
     System,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorSource {
     /// Свой цвет из профиля.
@@ -27,7 +30,8 @@ pub enum ColorSource {
     None,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, TS)]
+#[ts(export)]
 pub struct Author {
     pub id: String,
     pub login: String,
@@ -37,13 +41,15 @@ pub struct Author {
     pub color_source: Option<ColorSource>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, TS)]
+#[ts(export)]
 pub struct Badge {
     pub name: String,
     pub version: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, PartialEq, TS)]
+#[ts(export)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Fragment {
     Text { text: String },
@@ -52,7 +58,8 @@ pub enum Fragment {
     Link { text: String, url: String },
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
 pub struct ReplyTo {
     pub id: String,
     pub login: String,
@@ -60,7 +67,8 @@ pub struct ReplyTo {
     pub body: String,
 }
 
-#[derive(Debug, Clone, Serialize, Default)]
+#[derive(Debug, Clone, Serialize, Default, TS)]
+#[ts(export)]
 pub struct Flags {
     pub highlighted: bool,
     pub first_message: bool,
@@ -69,7 +77,8 @@ pub struct Flags {
     pub deleted: bool,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[derive(Debug, Clone, Serialize, PartialEq, Default, TS)]
+#[ts(export)]
 pub struct Highlight {
     /// Цвета всех сработавших правил без повторов (полосы), не больше max_highlight_colors.
     pub colors: Vec<String>,
@@ -80,11 +89,13 @@ pub struct Highlight {
     pub matched: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
 pub struct ChatMessage {
     pub id: String,
     pub channel: String,
     /// Время в мс с эпохи (tmi-sent-ts или время приёма).
+    #[ts(type = "number")]
     pub timestamp: i64,
     pub kind: MessageKind,
     pub author: Author,
@@ -99,7 +110,8 @@ pub struct ChatMessage {
 }
 
 /// Элемент потока "chat".
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatItem {
     Message(std::sync::Arc<ChatMessage>),

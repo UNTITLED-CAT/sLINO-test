@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 
 pub(crate) const STATE_KEY: &str = "settings";
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
 #[serde(default)]
 pub struct Settings {
     /// Показывать время сообщения.
@@ -22,8 +23,10 @@ pub struct Settings {
     /// Ссылки OSC 8 (кликабельные слова) в консоли.
     pub links: bool,
     /// Сообщений в памяти на канал.
+    #[ts(type = "number")]
     pub max_messages: usize,
     /// Максимум полос (цветов) хайлайта.
+    #[ts(type = "number")]
     pub max_highlight_colors: usize,
     /// Подсвечивать упоминания своего ника.
     pub highlight_self: bool,

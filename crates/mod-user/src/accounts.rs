@@ -14,7 +14,8 @@ pub const LOGIN_URL: &str = "https://chatterino.com/client_login";
 pub(crate) const STATE_KEY: &str = "accounts.list";
 
 /// Аккаунт без токена (токен лежит в хранилище).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
 pub struct Account {
     pub user_id: String,
     pub login: String,

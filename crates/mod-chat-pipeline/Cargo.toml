@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+ts-rs.workspace = true
 core-api.workspace = true
 mod-user.workspace = true
 mod-twitch-irc.workspace = true
