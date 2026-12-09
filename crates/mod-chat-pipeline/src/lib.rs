@@ -10,14 +10,14 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use core_api::emotes::{EmoteIndex, EmoteSetLoaded};
 use core_api::pipeline::Pipeline;
 use core_api::{BoxFuture, Ctx, Module, Request};
-use mod_user::Account;
-use core_api::emotes::{EmoteIndex, EmoteSetLoaded};
-use mod_user::{Profile, ProfileSwitched};
-use mod_user::Settings;
 use mod_twitch_irc::parser::IrcMessage;
 use mod_twitch_irc::IrcLine;
+use mod_user::Account;
+use mod_user::Settings;
+use mod_user::{Profile, ProfileSwitched};
 use model::*;
 use steps::{Draft, Snap};
 
@@ -203,15 +203,11 @@ impl Processor {
 /// Снимок состояния для шагов. Индекс эмоутов собирает сам конвейер из событий `emotes.set`.
 pub fn snapshot(ctx: &Ctx, emotes: &Arc<EmoteIndex>) -> Snap {
     let profile = ctx.read::<Profile>(mod_user::keys::PROFILE).unwrap_or_default();
-    let self_login = profile.account.as_ref().and_then(|id| {
-        ctx.read::<Vec<Account>>(mod_user::keys::ACCOUNTS).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone()))
-    });
-    Snap {
-        settings: ctx.read::<Settings>(mod_user::keys::SETTINGS).unwrap_or_default(),
-        profile,
-        emotes: Some(emotes.clone()),
-        self_login,
-    }
+    let self_login = profile
+        .account
+        .as_ref()
+        .and_then(|id| ctx.read::<Vec<Account>>(mod_user::keys::ACCOUNTS).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone())));
+    Snap { settings: ctx.read::<Settings>(mod_user::keys::SETTINGS).unwrap_or_default(), profile, emotes: Some(emotes.clone()), self_login }
 }
 
 pub struct ChatPipelineModule;

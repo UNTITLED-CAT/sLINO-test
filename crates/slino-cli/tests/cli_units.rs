@@ -1,6 +1,6 @@
+use mod_chat_pipeline::model::*;
 use slino_cli::commands::{neighbour, parse, resolve_channel, Cmd};
 use slino_cli::render::{normalize_for_dark, render, Style};
-use mod_chat_pipeline::model::*;
 
 #[test]
 fn command_parsing() {
@@ -31,12 +31,25 @@ fn msg() -> ChatMessage {
         channel: "c".into(),
         timestamp: 0,
         kind: MessageKind::Chat,
-        author: Author { id: "1".into(), login: "bob".into(), display_name: "Bob".into(), color: Some("#0000ff".into()), color_source: Some(ColorSource::Twitch) },
+        author: Author {
+            id: "1".into(),
+            login: "bob".into(),
+            display_name: "Bob".into(),
+            color: Some("#0000ff".into()),
+            color_source: Some(ColorSource::Twitch),
+        },
         badges: vec![Badge { name: "moderator".into(), version: "1".into() }],
         system_text: None,
         text: "Kappa x".into(),
         fragments: vec![
-            Fragment::Emote { provider: "7tv".into(), id: "e".into(), name: "EZ".into(), url: String::new(), page_url: "https://7tv.app/emotes/e".into(), zero_width: false },
+            Fragment::Emote {
+                provider: "7tv".into(),
+                id: "e".into(),
+                name: "EZ".into(),
+                url: String::new(),
+                page_url: "https://7tv.app/emotes/e".into(),
+                zero_width: false,
+            },
             Fragment::Text { text: " see ".into() },
             Fragment::Link { text: "a.com".into(), url: "https://a.com".into() },
         ],

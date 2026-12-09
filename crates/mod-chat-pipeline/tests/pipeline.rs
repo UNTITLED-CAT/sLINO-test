@@ -1,15 +1,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use core_api::emotes::{Emote, EmoteIndex, EmoteMap, EmoteScope, EmoteSetLoaded};
 use mod_chat_pipeline::colors::*;
 use mod_chat_pipeline::links;
 use mod_chat_pipeline::model::*;
 use mod_chat_pipeline::steps::{build_fragments, Snap};
 use mod_chat_pipeline::Processor;
-use core_api::emotes::{Emote, EmoteIndex, EmoteMap, EmoteScope, EmoteSetLoaded};
-use mod_user::{HighlightRule, Profile};
-use mod_user::Settings;
 use mod_twitch_irc::parser::parse;
+use mod_user::Settings;
+use mod_user::{HighlightRule, Profile};
 
 // ---------- ссылки: кейсы из tests/src/LinkParser.cpp Leafyrino ----------
 
@@ -33,18 +33,46 @@ fn check_link(protocol: &str, host: &str, rest: &str) {
 #[test]
 fn links_valid() {
     let cases: &[(&str, &str, &str)] = &[
-        ("https://", "chatterino.com", ""), ("http://", "chatterino.com", ""), ("", "chatterino.com", ""),
-        ("", "wiki.chatterino.com", ""), ("http://", "chatterino.co.uk", ""), ("http://", "a.io", ""),
-        ("", "chatterino.com", ":80"), ("", "wiki.chatterino.com", ":80/foo/bar"), ("", "wiki.chatterino.com", ":80?foo"),
-        ("", "wiki.chatterino.com", "/:80?foo/bar"), ("", "wiki.chatterino.com", "/127.0.0.1"),
-        ("https://", "a.b.c.chatterino.com", "/foo"), ("http://", "xd.chatterino.com", "/#?foo"), ("", "1.com", ""),
-        ("https://", "127.0.0.1.com", ""), ("https://", "http.cat", "/200"), ("", "http.cat", ":8080"), ("", "httpsd.cat", ""),
-        ("", "http.cat", "/200()"), ("", "a.com", "?()"), ("", "a.com", "/__my_user__"), ("", "a.b.c.-._.1.com", ""),
-        ("", "example.com", "/foo(bar)"), ("", "example.com", "/foo((bar))"), ("", "example.com", "/(f)(o)(o)(b)(a)r"),
-        ("", "example.com", "/foobar()(())baz"), ("", "example.com", "/()"), ("", "köln.de", ""), ("", "ü.com", ""),
-        ("HtTpS://", "127.0.0.1.CoM", ""), ("HTTP://", "XD.CHATTERINO.COM", "/#?FOO"), ("", "chatterino.Org", "#foo"),
-        ("https://", "127.0.0.1", ""), ("", "127.0.0.1", ":8080"), ("", "255.255.255.255", ""), ("", "001.001.01.1", ""),
-        ("", "196.168.4.2", "/foo"), ("http://", "196.168.4.0", "#foo"), ("", "196.168.4.0", "#?/foo"), ("httpS://", "127.0.0.1", ""),
+        ("https://", "chatterino.com", ""),
+        ("http://", "chatterino.com", ""),
+        ("", "chatterino.com", ""),
+        ("", "wiki.chatterino.com", ""),
+        ("http://", "chatterino.co.uk", ""),
+        ("http://", "a.io", ""),
+        ("", "chatterino.com", ":80"),
+        ("", "wiki.chatterino.com", ":80/foo/bar"),
+        ("", "wiki.chatterino.com", ":80?foo"),
+        ("", "wiki.chatterino.com", "/:80?foo/bar"),
+        ("", "wiki.chatterino.com", "/127.0.0.1"),
+        ("https://", "a.b.c.chatterino.com", "/foo"),
+        ("http://", "xd.chatterino.com", "/#?foo"),
+        ("", "1.com", ""),
+        ("https://", "127.0.0.1.com", ""),
+        ("https://", "http.cat", "/200"),
+        ("", "http.cat", ":8080"),
+        ("", "httpsd.cat", ""),
+        ("", "http.cat", "/200()"),
+        ("", "a.com", "?()"),
+        ("", "a.com", "/__my_user__"),
+        ("", "a.b.c.-._.1.com", ""),
+        ("", "example.com", "/foo(bar)"),
+        ("", "example.com", "/foo((bar))"),
+        ("", "example.com", "/(f)(o)(o)(b)(a)r"),
+        ("", "example.com", "/foobar()(())baz"),
+        ("", "example.com", "/()"),
+        ("", "köln.de", ""),
+        ("", "ü.com", ""),
+        ("HtTpS://", "127.0.0.1.CoM", ""),
+        ("HTTP://", "XD.CHATTERINO.COM", "/#?FOO"),
+        ("", "chatterino.Org", "#foo"),
+        ("https://", "127.0.0.1", ""),
+        ("", "127.0.0.1", ":8080"),
+        ("", "255.255.255.255", ""),
+        ("", "001.001.01.1", ""),
+        ("", "196.168.4.2", "/foo"),
+        ("http://", "196.168.4.0", "#foo"),
+        ("", "196.168.4.0", "#?/foo"),
+        ("httpS://", "127.0.0.1", ""),
     ];
     for (p, h, r) in cases {
         check_link(p, h, r);
@@ -54,13 +82,51 @@ fn links_valid() {
 #[test]
 fn links_invalid() {
     for s in [
-        "196.162.a.1", "https://127.0.0.", "http://127.0.01", "127.0.0000.1", "1.", ".127.0.0.1", "1.2", "1.2.3",
-        "256.255.255.255", "255.255.255.256", ":127.0.0.1", "+196.162.8.1", "196.162.8.1(())", "127...", "1.1.1.:80",
-        "h://foo.com", "spotify:1234", "ftp://chatterino.com", "httpsx://chatterino.com", "https:chatterino.com",
-        "https:/chatterino.com", "/chatterino.com", "word", ".", "a", "://chatterino.com", "//chatterino.com", "http://pn.",
-        "pn./foo", "http/chatterino.com", "http:cat.com", "chatterino.com-", "<<>>", "a.com>><<", "~~a.com()",
-        "https://chatterino.com><https://chatterino.com", "info@example.com", "user:pass@example.com", ":.com", "a:.com",
-        "[a].com", "a.com:pass@example.com", "*.com", "example.com(foo)", "example.com()",
+        "196.162.a.1",
+        "https://127.0.0.",
+        "http://127.0.01",
+        "127.0.0000.1",
+        "1.",
+        ".127.0.0.1",
+        "1.2",
+        "1.2.3",
+        "256.255.255.255",
+        "255.255.255.256",
+        ":127.0.0.1",
+        "+196.162.8.1",
+        "196.162.8.1(())",
+        "127...",
+        "1.1.1.:80",
+        "h://foo.com",
+        "spotify:1234",
+        "ftp://chatterino.com",
+        "httpsx://chatterino.com",
+        "https:chatterino.com",
+        "https:/chatterino.com",
+        "/chatterino.com",
+        "word",
+        ".",
+        "a",
+        "://chatterino.com",
+        "//chatterino.com",
+        "http://pn.",
+        "pn./foo",
+        "http/chatterino.com",
+        "http:cat.com",
+        "chatterino.com-",
+        "<<>>",
+        "a.com>><<",
+        "~~a.com()",
+        "https://chatterino.com><https://chatterino.com",
+        "info@example.com",
+        "user:pass@example.com",
+        ":.com",
+        "a:.com",
+        "[a].com",
+        "a.com:pass@example.com",
+        "*.com",
+        "example.com(foo)",
+        "example.com()",
     ] {
         assert!(links::parse(s).is_none(), "разобрано, а не должно: {s}");
     }
@@ -99,7 +165,14 @@ fn highlight_stripes_merge() {
 // ---------- фрагменты ----------
 
 fn emote(name: &str, id: &str) -> Arc<Emote> {
-    Arc::new(Emote { id: id.into(), name: name.into(), provider: "7tv", image_url: format!("https://cdn.7tv.app/emote/{id}/2x.webp"), page_url: format!("https://7tv.app/emotes/{id}"), zero_width: false })
+    Arc::new(Emote {
+        id: id.into(),
+        name: name.into(),
+        provider: "7tv",
+        image_url: format!("https://cdn.7tv.app/emote/{id}/2x.webp"),
+        page_url: format!("https://7tv.app/emotes/{id}"),
+        zero_width: false,
+    })
 }
 
 fn index() -> EmoteIndex {
@@ -199,8 +272,12 @@ fn leafyrino_snapshots_author_and_text() {
     let s = Snap { profile: Arc::new(prof), ..Snap::default() };
     let mut checked = 0;
     for case in data.as_array().unwrap() {
-        let Some(exp) = case["expect"].as_object() else { continue };
-        let Some(irc) = parse(case["input"].as_str().unwrap()) else { continue };
+        let Some(exp) = case["expect"].as_object() else {
+            continue;
+        };
+        let Some(irc) = parse(case["input"].as_str().unwrap()) else {
+            continue;
+        };
         if irc.command != "PRIVMSG" {
             continue;
         }

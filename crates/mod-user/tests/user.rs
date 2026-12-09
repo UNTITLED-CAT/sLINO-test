@@ -47,7 +47,9 @@ impl Module for Probe {
             let mut renamed = false;
             // Проверка при старте: bad → событие, good → логин обновлён, нет сети → без изменений.
             while rep.invalid.is_empty() || !renamed {
-                let Ok(Some(env)) = tokio::time::timeout(Duration::from_secs(3), ctx.recv()).await else { break };
+                let Ok(Some(env)) = tokio::time::timeout(Duration::from_secs(3), ctx.recv()).await else {
+                    break;
+                };
                 if let Some(e) = env.event::<AccountInvalid>() {
                     rep.invalid.push(e.account.login.clone());
                 } else if let Some(e) = env.event::<AccountsChanged>() {
@@ -79,11 +81,8 @@ async fn token_check_and_remove() {
     store.set("3", "whatever").unwrap();
 
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let _rt = Builder::new(dir.clone())
-        .module(UserModule { validator: Arc::new(FakeValidator), store: Some(store.clone()) })
-        .module(Probe(tx))
-        .start()
-        .unwrap();
+    let _rt =
+        Builder::new(dir.clone()).module(UserModule { validator: Arc::new(FakeValidator), store: Some(store.clone()) }).module(Probe(tx)).start().unwrap();
     let rep = tokio::time::timeout(Duration::from_secs(5), rx).await.unwrap().unwrap();
 
     assert_eq!(rep.invalid, vec!["expired"]);

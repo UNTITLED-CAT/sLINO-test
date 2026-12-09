@@ -68,12 +68,20 @@ pub fn parse(line: &str) -> Cmd {
     if let Some(rest) = line.strip_prefix("//") {
         return Cmd::Send(format!("/{rest}"));
     }
-    let Some(cmdline) = line.strip_prefix('/') else { return Cmd::Send(line.to_string()) };
+    let Some(cmdline) = line.strip_prefix('/') else {
+        return Cmd::Send(line.to_string());
+    };
     let mut words = cmdline.split_whitespace();
     let head = words.next().unwrap_or("").to_lowercase();
     let args: Vec<&str> = words.collect();
     let rest_from = |n: usize| args.iter().skip(n).cloned().collect::<Vec<_>>().join(" ");
-    let need = |n: usize, usage: &str| if args.len() < n { Some(Cmd::Error(format!("использование: {usage}"))) } else { None };
+    let need = |n: usize, usage: &str| {
+        if args.len() < n {
+            Some(Cmd::Error(format!("использование: {usage}")))
+        } else {
+            None
+        }
+    };
     match head.as_str() {
         "help" | "h" | "?" => Cmd::Help,
         "quit" | "q" | "exit" => Cmd::Quit,

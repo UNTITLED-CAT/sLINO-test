@@ -26,17 +26,8 @@ pub type AnyBox = Box<dyn Any + Send>;
 
 /// Конверт в очереди модуля.
 pub enum Envelope {
-    Event {
-        name: &'static str,
-        from: &'static str,
-        payload: AnyArc,
-    },
-    Request {
-        name: &'static str,
-        from: &'static str,
-        payload: AnyBox,
-        reply: oneshot::Sender<AnyBox>,
-    },
+    Event { name: &'static str, from: &'static str, payload: AnyArc },
+    Request { name: &'static str, from: &'static str, payload: AnyBox, reply: oneshot::Sender<AnyBox> },
 }
 
 impl Envelope {
@@ -139,9 +130,7 @@ impl Ctx {
             .await
             .map_err(|_| anyhow!("запрос {} не получил ответа за {:?}", R::NAME, REQUEST_TIMEOUT))?
             .map_err(|_| anyhow!("модуль, обслуживающий {}, закрыл ответ", R::NAME))?;
-        any.downcast::<R::Response>()
-            .map(|b| *b)
-            .map_err(|_| anyhow!("ответ на {} другого типа", R::NAME))
+        any.downcast::<R::Response>().map(|b| *b).map_err(|_| anyhow!("ответ на {} другого типа", R::NAME))
     }
 
     /// Чтение общего состояния (снимок).

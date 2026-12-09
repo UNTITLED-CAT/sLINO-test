@@ -127,11 +127,7 @@ impl StreamHub {
         let core = Arc::new(Core::<T> {
             buffer: Mutex::new(Vec::new()),
             subs: Mutex::new(Vec::new()),
-            stats: Mutex::new(StreamStats {
-                owner,
-                item_type: std::any::type_name::<T>(),
-                ..Default::default()
-            }),
+            stats: Mutex::new(StreamStats { owner, item_type: std::any::type_name::<T>(), ..Default::default() }),
             first_pending: Mutex::new(None),
         });
         let weak = Arc::downgrade(&core);

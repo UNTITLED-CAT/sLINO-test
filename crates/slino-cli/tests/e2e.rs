@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use mod_user::store::MemoryStore;
-use mod_user::{NoValidator, UserModule};
 use mod_emotes::{Bttv, EmotesModule, Ffz, SevenTv};
 use mod_twitch_irc::TwitchIrcModule;
+use mod_user::store::MemoryStore;
+use mod_user::{NoValidator, UserModule};
 use slino_cli::bridge::{CliBridge, Clipboard, Options, Printer};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -50,7 +50,9 @@ async fn wait_for(out: &Captured, needle: &str) -> String {
 async fn fake_bttv(listener: TcpListener) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     loop {
-        let Ok((mut tcp, _)) = listener.accept().await else { return };
+        let Ok((mut tcp, _)) = listener.accept().await else {
+            return;
+        };
         tokio::spawn(async move {
             let mut buf = vec![0u8; 4096];
             let n = tcp.read(&mut buf).await.unwrap_or(0);
@@ -69,10 +71,14 @@ async fn fake_bttv(listener: TcpListener) {
 /// Сервер: каждому соединению шлёт 001, на JOIN — заготовленные сообщения. Пишет все строки в журнал.
 async fn fake_twitch(listener: TcpListener, log: Arc<Mutex<Vec<String>>>) {
     loop {
-        let Ok((tcp, _)) = listener.accept().await else { return };
+        let Ok((tcp, _)) = listener.accept().await else {
+            return;
+        };
         let log = log.clone();
         tokio::spawn(async move {
-            let Ok(mut ws) = tokio_tungstenite::accept_async(tcp).await else { return };
+            let Ok(mut ws) = tokio_tungstenite::accept_async(tcp).await else {
+                return;
+            };
             while let Some(Ok(msg)) = ws.next().await {
                 let Message::Text(t) = msg else { continue };
                 for line in t.lines() {
@@ -83,7 +89,8 @@ async fn fake_twitch(listener: TcpListener, log: Arc<Mutex<Vec<String>>>) {
                     } else if line == "JOIN #alpha" {
                         "@room-id=1 :tmi.twitch.tv ROOMSTATE #alpha\r\n@room-id=1;user-id=11;display-name=Alice;color=#0000FF;emotes=25:0-4;id=a1;tmi-sent-ts=1700000000000 :alice!alice@alice.tmi.twitch.tv PRIVMSG #alpha :Kappa look chatterino.com/x".into()
                     } else if line == "JOIN #beta" {
-                        "@room-id=2;user-id=12;display-name=Carl;color=;id=b1;tmi-sent-ts=1700000001000 :carl!carl@carl.tmi.twitch.tv PRIVMSG #beta :hey @bobr".into()
+                        "@room-id=2;user-id=12;display-name=Carl;color=;id=b1;tmi-sent-ts=1700000001000 :carl!carl@carl.tmi.twitch.tv PRIVMSG #beta :hey @bobr"
+                            .into()
                     } else {
                         continue;
                     };
@@ -209,6 +216,12 @@ async fn cli_end_to_end() {
     assert!(errors.is_empty(), "ошибки проверки: {errors:#?}");
     assert!(report["metrics"]["metrics.chat-pipeline"]["processed"].as_u64().unwrap() >= 1);
     let _ = core_api::bus::Kernel::report_json(&*rt);
+
+    // 7. Журнал в файл: есть запуск модулей и соединения, нет токена.
+    let log = std::fs::read_to_string(dir.join("logs").join("slino.log")).unwrap();
+    assert!(log.contains("модуль user запущен"), "{log}");
+    assert!(log.contains("соединение Write"), "{log}");
+    assert!(!log.contains("secret123"), "токен попал в журнал");
 
     tx.send("/quit".into()).unwrap();
     tokio::time::timeout(Duration::from_secs(2), quit_rx).await.unwrap().unwrap();

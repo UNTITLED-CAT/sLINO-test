@@ -29,11 +29,9 @@ pub fn build(data_dir: &Path, bridge: Option<bridge::CliBridge>) -> anyhow::Resu
 
 pub fn build_with(data_dir: &Path, deps: Deps, bridge: Option<bridge::CliBridge>) -> anyhow::Result<Arc<Runtime>> {
     std::fs::create_dir_all(data_dir)?;
-    let mut b = Builder::new(data_dir.to_path_buf())
-        .module(deps.user)
-        .module(deps.irc)
-        .module(deps.emotes)
-        .module(mod_chat_pipeline::ChatPipelineModule);
+    let log = core_runtime::logfile::init(data_dir)?;
+    core_api::log::info!("sLINO {} старт, папка данных {}, журнал {}", env!("CARGO_PKG_VERSION"), data_dir.display(), log.display());
+    let mut b = Builder::new(data_dir.to_path_buf()).module(deps.user).module(deps.irc).module(deps.emotes).module(mod_chat_pipeline::ChatPipelineModule);
     if let Some(br) = bridge {
         b = b.module(br);
     }
@@ -90,7 +88,10 @@ pub fn inspect_summary(r: &serde_json::Value) -> Vec<String> {
     }
     if let Some(st) = r["streams"].as_object() {
         for (name, s) in st {
-            out.push(format!("Поток {name}: {} элементов, {} пачек, макс. пачка {}, потеряно пачек {}", s["items"], s["batches"], s["max_batch"], s["dropped_batches"]));
+            out.push(format!(
+                "Поток {name}: {} элементов, {} пачек, макс. пачка {}, потеряно пачек {}",
+                s["items"], s["batches"], s["max_batch"], s["dropped_batches"]
+            ));
         }
     }
     let problems = r["problems"].as_array().cloned().unwrap_or_default();

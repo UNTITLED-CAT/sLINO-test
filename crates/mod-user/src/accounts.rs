@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::store::TokenStore;
 use core_api::{BoxFuture, Event, Request};
 use serde::{Deserialize, Serialize};
-use crate::store::TokenStore;
 
 pub const LOGIN_URL: &str = "https://chatterino.com/client_login";
 pub(crate) const STATE_KEY: &str = "accounts.list";

@@ -6,15 +6,15 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use core_api::emotes::EmoteSetLoaded;
 use core_api::{BoxFuture, Ctx, Envelope, Module, StreamSubscriber};
-use mod_user::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
 use mod_chat_pipeline::model::{ChatItem, ChatMessage, MessageKind};
 use mod_chat_pipeline::ChatHistory;
-use core_api::emotes::EmoteSetLoaded;
-use mod_user::{CreateProfile, DeleteProfile, Edit, EditProfile, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
-use mod_user::{SetSetting, Settings};
 use mod_twitch_irc::conn::{ConnKind, ConnState};
 use mod_twitch_irc::{ConnectionChanged, SendMessage};
+use mod_user::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
+use mod_user::{CreateProfile, DeleteProfile, Edit, EditProfile, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
+use mod_user::{SetSetting, Settings};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::commands::{self, Cmd};
@@ -289,7 +289,12 @@ impl St {
                     self.note(ctx, &format!("Импортировано из Leafyrino: {}", names.join(", ")));
                     if profile.account.is_none() {
                         let first = list[0].clone();
-                        self.edit(ctx, Edit::SetAccount(Some(first.user_id)), &format!("Профиль «{}» теперь от имени {}. Другой: /account <логин>", profile.name, first.login)).await;
+                        self.edit(
+                            ctx,
+                            Edit::SetAccount(Some(first.user_id)),
+                            &format!("Профиль «{}» теперь от имени {}. Другой: /account <логин>", profile.name, first.login),
+                        )
+                        .await;
                     }
                 }
                 Ok(Ok(_)) => self.warn(ctx, "в settings.json Leafyrino не нашлось рабочих аккаунтов"),
@@ -305,7 +310,11 @@ impl St {
             Cmd::RemoveAccount(login) => match ctx.call(RemoveAccount(login.clone())).await {
                 Ok(Some(removed)) => {
                     let (acc, detached) = (removed.account, removed.detached_profiles);
-                    let tail = if detached.is_empty() { String::new() } else { format!(" Профили без аккаунта (читают анонимно): {}.", detached.join(", ")) };
+                    let tail = if detached.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" Профили без аккаунта (читают анонимно): {}.", detached.join(", "))
+                    };
                     self.note(ctx, &format!("Аккаунт {} удалён, токен стёрт из хранилища.{tail}", acc.login));
                 }
                 Ok(None) => self.warn(ctx, &format!("нет аккаунта {login}. /accounts — список")),
@@ -427,14 +436,29 @@ impl St {
                 }
             }
             Cmd::HlAdd { pattern, color, alert, sound } => {
-                self.edit(ctx, Edit::AddHighlight(HighlightRule { pattern: pattern.clone(), color, alert, sound }), &format!("Хайлайт «{pattern}» добавлен в профиль «{}»", profile.name)).await;
+                self.edit(
+                    ctx,
+                    Edit::AddHighlight(HighlightRule { pattern: pattern.clone(), color, alert, sound }),
+                    &format!("Хайлайт «{pattern}» добавлен в профиль «{}»", profile.name),
+                )
+                .await;
             }
             Cmd::HlDel(n) => {
                 self.edit(ctx, Edit::RemoveHighlight(n - 1), &format!("Хайлайт №{n} удалён")).await;
             }
             Cmd::IgnoreList => {
                 self.note(ctx, &format!("Пользователи: {}", if profile.ignored_users.is_empty() { "—".into() } else { profile.ignored_users.join(", ") }));
-                self.note(ctx, &format!("Фразы: {}", if profile.ignored_phrases.is_empty() { "—".into() } else { profile.ignored_phrases.iter().map(|p| format!("«{p}»")).collect::<Vec<_>>().join(", ") }));
+                self.note(
+                    ctx,
+                    &format!(
+                        "Фразы: {}",
+                        if profile.ignored_phrases.is_empty() {
+                            "—".into()
+                        } else {
+                            profile.ignored_phrases.iter().map(|p| format!("«{p}»")).collect::<Vec<_>>().join(", ")
+                        }
+                    ),
+                );
             }
             Cmd::IgnoreUser(u) => {
                 self.edit(ctx, Edit::IgnoreUser(u.clone()), &format!("Сообщения {u} скрыты")).await;
@@ -506,7 +530,8 @@ impl St {
             }
             match item {
                 ChatItem::Message(m) => {
-                    let is_active = active.as_deref() == Some(m.channel.as_str()) || m.channel.is_empty() || (m.kind == MessageKind::System && m.channel == "*");
+                    let is_active =
+                        active.as_deref() == Some(m.channel.as_str()) || m.channel.is_empty() || (m.kind == MessageKind::System && m.channel == "*");
                     if is_active {
                         self.print_message(ctx, m);
                     } else {
@@ -550,7 +575,10 @@ impl St {
             return;
         }
         if let Some(e) = env.event::<mod_user::AccountInvalid>() {
-            self.warn(ctx, &format!("Токен аккаунта {} не принят Twitch ({}). Войдите заново через /login: запись аккаунта обновится.", e.account.login, e.reason));
+            self.warn(
+                ctx,
+                &format!("Токен аккаунта {} не принят Twitch ({}). Войдите заново через /login: запись аккаунта обновится.", e.account.login, e.reason),
+            );
         }
     }
 

@@ -52,12 +52,19 @@ impl<D, C> Pipeline<D, C> {
         for (i, s) in steps.iter().enumerate() {
             let d = s.decl();
             if !seen_orders.insert(d.order) {
-                problems.push(PipelineProblem { kind: "duplicate_order", detail: format!("шаг {} делит order {} с другим шагом", d.name, d.order) });
+                problems.push(PipelineProblem {
+                    kind: "duplicate_order", detail: format!("шаг {} делит order {} с другим шагом", d.name, d.order)
+                });
             }
             for a in d.after {
                 match names.iter().position(|n| n == a) {
-                    None => problems.push(PipelineProblem { kind: "missing_after", detail: format!("шаг {} ждёт несуществующий шаг {}", d.name, a) }),
-                    Some(p) if p > i => problems.push(PipelineProblem { kind: "order_conflict", detail: format!("шаг {} должен идти после {}, но order меньше", d.name, a) }),
+                    None => problems.push(PipelineProblem {
+                        kind: "missing_after", detail: format!("шаг {} ждёт несуществующий шаг {}", d.name, a)
+                    }),
+                    Some(p) if p > i => problems
+                        .push(PipelineProblem {
+                            kind: "order_conflict", detail: format!("шаг {} должен идти после {}, но order меньше", d.name, a)
+                        }),
                     _ => {}
                 }
             }

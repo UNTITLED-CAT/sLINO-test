@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
+use core_api::emotes::EmoteIndex;
 use core_api::pipeline::{Step, StepOutcome};
 use core_api::StepDecl;
-use core_api::emotes::EmoteIndex;
+use mod_twitch_irc::parser::IrcMessage;
 use mod_user::Profile;
 use mod_user::Settings;
-use mod_twitch_irc::parser::IrcMessage;
 
 use crate::colors::{contains_word, merge_highlights, resolve_name_color, Hit};
 use crate::links;
@@ -71,13 +71,8 @@ impl Step<Draft, Snap> for AuthorStep {
         let custom = s.profile.user_colors.get(&login).map(|c| c.as_str());
         let (color, color_source) = resolve_name_color(custom, m.tag("color"), &id, s.settings.colorize_nicknames);
         d.msg.author = Author { id, login: login.clone(), display_name: display, color, color_source };
-        d.msg.badges = m
-            .tag("badges")
-            .unwrap_or("")
-            .split(',')
-            .filter_map(|b| b.split_once('/'))
-            .map(|(n, v)| Badge { name: n.into(), version: v.into() })
-            .collect();
+        d.msg.badges =
+            m.tag("badges").unwrap_or("").split(',').filter_map(|b| b.split_once('/')).map(|(n, v)| Badge { name: n.into(), version: v.into() }).collect();
         d.msg.flags.first_message = m.tag("first-msg") == Some("1");
         d.msg.flags.from_self = s.self_login.as_deref().is_some_and(|l| l.eq_ignore_ascii_case(&login));
         if let Some(pid) = m.tag("reply-parent-msg-id") {
@@ -96,7 +91,9 @@ impl Step<Draft, Snap> for AuthorStep {
 pub fn twitch_emote_ranges(tag: Option<&str>) -> Vec<(usize, usize, String)> {
     let mut out = Vec::new();
     for part in tag.unwrap_or("").split('/') {
-        let Some((id, ranges)) = part.split_once(':') else { continue };
+        let Some((id, ranges)) = part.split_once(':') else {
+            continue;
+        };
         for r in ranges.split(',') {
             if let Some((a, b)) = r.split_once('-') {
                 if let (Ok(a), Ok(b)) = (a.parse::<usize>(), b.parse::<usize>()) {

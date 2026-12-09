@@ -87,4 +87,3 @@ impl EmoteIndex {
         self.sets.iter().map(|(k, s, m)| (k.1.to_string(), s.to_string(), m.len())).collect()
     }
 }
-

@@ -212,7 +212,13 @@ pub fn render(m: &ChatMessage, st: &Style, ts_format: &str) -> String {
             o.fg(c);
         }
         o.sgr("1");
-        let shown = if m.author.display_name.is_empty() { m.author.login.clone() } else if m.author.display_name.to_lowercase() == m.author.login { m.author.display_name.clone() } else { format!("{} ({})", m.author.display_name, m.author.login) };
+        let shown = if m.author.display_name.is_empty() {
+            m.author.login.clone()
+        } else if m.author.display_name.to_lowercase() == m.author.login {
+            m.author.display_name.clone()
+        } else {
+            format!("{} ({})", m.author.display_name, m.author.login)
+        };
         o.link(&format!("https://twitch.tv/{}", m.author.login), &shown);
         o.reset(line_bg);
         if m.flags.deleted {

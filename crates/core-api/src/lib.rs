@@ -1,11 +1,15 @@
 //! Контракты ядра sLINO: шапка модуля, виды связи, типы сообщений шины.
 //! Этот crate меняется редко: любое изменение = проверка всех модулей.
 
-pub mod manifest;
 pub mod bus;
-pub mod stream;
-pub mod pipeline;
 pub mod emotes;
+pub mod manifest;
+pub mod pipeline;
+pub mod stream;
+
+/// Журнал: модули пишут через `core_api::log::{info, warn, error}`; куда писать, решает Bootstrap.
+/// Токены и строки IRC целиком в журнал не попадают.
+pub use log;
 
 pub use bus::{Ctx, Envelope, Event, Inbox, Request};
 pub use manifest::{Manifest, StepDecl};

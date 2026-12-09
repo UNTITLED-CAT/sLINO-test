@@ -135,6 +135,10 @@ impl Module for EmotesModule {
                                 (Arc::new(EmoteMap::new()), Some(e))
                             }
                         };
+                        match &error {
+                            Some(e) => core_api::log::warn!("{} {scope}: {e}", p.name()),
+                            None => core_api::log::info!("{} {scope}: {} эмоутов", p.name(), emotes.len()),
+                        }
                         ctx.emit(EmoteSetLoaded { provider: p.name(), priority: p.priority(), scope, emotes, error });
                     }
                 }

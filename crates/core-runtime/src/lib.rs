@@ -4,6 +4,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::panic::AssertUnwindSafe;
+
+pub mod logfile;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
@@ -48,7 +50,11 @@ fn key(from: &str, to: &str, kind: &str, name: &str) -> EdgeKey {
 impl Runtime {
     fn violation(&self, module: &str, kind: &str, name: &str) {
         let mut t = self.trace.lock().unwrap();
-        *t.violations.entry((module.into(), kind.into(), name.into())).or_default() += 1;
+        let n = t.violations.entry((module.into(), kind.into(), name.into())).or_default();
+        *n += 1;
+        if *n == 1 {
+            core_api::log::warn!("нарушение шапки: {module} {kind} {name}");
+        }
     }
 
     fn edge(&self, k: EdgeKey) {
@@ -96,10 +102,7 @@ impl Kernel for Runtime {
         }
         let route = self.servers.get(name).ok_or_else(|| anyhow!("запрос {} никто не обслуживает", name))?;
         let (tx, rx) = oneshot::channel();
-        route
-            .tx
-            .send(Envelope::Request { name, from, payload, reply: tx })
-            .map_err(|_| anyhow!("модуль {} остановлен", route.module))?;
+        route.tx.send(Envelope::Request { name, from, payload, reply: tx }).map_err(|_| anyhow!("модуль {} остановлен", route.module))?;
         self.edge(key(from, route.module, "request", name));
         Ok(rx)
     }
@@ -162,19 +165,12 @@ impl Kernel for Runtime {
             .collect();
         drop(state);
         let t = self.trace.lock().unwrap();
-        let streams = serde_json::to_value(
-            self.streams.stats().into_iter().map(|(n, s)| (n.to_string(), s)).collect::<BTreeMap<_, _>>(),
-        )
-        .unwrap_or_default();
+        let streams = serde_json::to_value(self.streams.stats().into_iter().map(|(n, s)| (n.to_string(), s)).collect::<BTreeMap<_, _>>()).unwrap_or_default();
         let snap = Snapshot {
             manifests: self.manifests.clone(),
             init_order: self.init_order.clone(),
             actual_edges: &t.edges,
-            violations: t
-                .violations
-                .iter()
-                .map(|((m, k, n), c)| Violation { module: m.clone(), kind: k.clone(), name: n.clone(), count: *c })
-                .collect(),
+            violations: t.violations.iter().map(|((m, k, n), c)| Violation { module: m.clone(), kind: k.clone(), name: n.clone(), count: *c }).collect(),
             modules: t.modules.clone(),
             streams,
             metrics,
@@ -252,8 +248,7 @@ impl Builder {
 
         let mut modules: HashMap<&'static str, Box<dyn Module>> = self.modules.into_iter().map(|m| (m.manifest().name, m)).collect();
         // Отправители держит только рантайм (маршруты); локальные копии отпускаем.
-        let mut receivers: HashMap<&'static str, mpsc::UnboundedReceiver<Envelope>> =
-            inboxes.iter_mut().map(|(n, (_, rx))| (*n, rx.take().unwrap())).collect();
+        let mut receivers: HashMap<&'static str, mpsc::UnboundedReceiver<Envelope>> = inboxes.iter_mut().map(|(n, (_, rx))| (*n, rx.take().unwrap())).collect();
         drop(inboxes);
         for name in &init_order {
             let module = modules.remove(name).unwrap();
@@ -261,6 +256,7 @@ impl Builder {
             let kernel: Arc<dyn Kernel> = rt.clone();
             let ctx = Ctx::new(name, kernel, Inbox::new(rx));
             rt.set_status(name, "running".into());
+            core_api::log::info!("модуль {name} запущен");
             let rt2 = rt.clone();
             let name: &'static str = name;
             tokio::spawn(async move {
@@ -269,14 +265,16 @@ impl Builder {
                     Ok(Ok(())) => "finished".to_string(),
                     Ok(Err(e)) => format!("failed: {e:#}"),
                     Err(p) => {
-                        let msg = p
-                            .downcast_ref::<&str>()
-                            .map(|s| s.to_string())
-                            .or_else(|| p.downcast_ref::<String>().cloned())
-                            .unwrap_or_else(|| "паника".into());
+                        let msg =
+                            p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "паника".into());
                         format!("panicked: {msg}")
                     }
                 };
+                if status == "finished" {
+                    core_api::log::info!("модуль {name}: {status}");
+                } else {
+                    core_api::log::error!("модуль {name}: {status}");
+                }
                 rt2.set_status(name, status);
             });
         }

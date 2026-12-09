@@ -151,7 +151,9 @@ impl St {
                 );
                 self.write = Some(Write { tx, login: t.account.login, user_id: t.account.user_id, connected: false });
             }
-            _ => ctx.emit(ConnectionChanged { kind: ConnKind::Write, state: ConnState::Disconnected(format!("нет токена для аккаунта {id}")), login: None }),
+            _ => ctx.emit(ConnectionChanged {
+                kind: ConnKind::Write, state: ConnState::Disconnected(format!("нет токена для аккаунта {id}")), login: None
+            }),
         }
     }
 
@@ -198,7 +200,8 @@ impl Module for TwitchIrcModule {
         Box::pin(async move {
             let (events_tx, mut events_rx) = mpsc::unbounded_channel();
             let profile = ctx.read::<Profile>(mod_user::keys::PROFILE).map(|p| (*p).clone()).unwrap_or_default();
-            let read = conn::spawn(ConnConfig { url: self.url.clone(), kind: ConnKind::Read, login: None, channels: profile.channels.clone() }, events_tx.clone());
+            let read =
+                conn::spawn(ConnConfig { url: self.url.clone(), kind: ConnKind::Read, login: None, channels: profile.channels.clone() }, events_tx.clone());
             let mut st = St {
                 url: self.url.clone(),
                 events_tx,
@@ -260,6 +263,7 @@ fn handle_conn(st: &mut St, ctx: &Ctx, ev: ConnEvent) {
             } else {
                 None
             };
+            core_api::log::info!("соединение {kind:?}: {state:?}{}", login.as_deref().map(|l| format!(" как {l}")).unwrap_or_default());
             ctx.emit(ConnectionChanged { kind, state, login });
         }
         ConnEvent::Line(kind, m) => match (kind, m.command.as_str()) {

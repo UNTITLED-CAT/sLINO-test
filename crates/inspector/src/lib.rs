@@ -130,7 +130,9 @@ pub fn static_problems(manifests: &[&'static Manifest]) -> Vec<Problem> {
         }
         for d in m.depends_on {
             if !names.contains(d) {
-                p.push(Problem { severity: "error", kind: "missing_dependency", detail: format!("{} зависит от несуществующего модуля {}", m.name, d) });
+                p.push(Problem {
+                    severity: "error", kind: "missing_dependency", detail: format!("{} зависит от несуществующего модуля {}", m.name, d)
+                });
             }
         }
     }
@@ -147,22 +149,30 @@ pub fn static_problems(manifests: &[&'static Manifest]) -> Vec<Problem> {
     for m in manifests {
         for c in m.calls {
             if !servers.contains_key(c) {
-                p.push(Problem { severity: "error", kind: "no_server", detail: format!("{} вызывает {}, но его никто не обслуживает", m.name, c) });
+                p.push(Problem {
+                    severity: "error", kind: "no_server", detail: format!("{} вызывает {}, но его никто не обслуживает", m.name, c)
+                });
             }
         }
         for l in m.listens {
             if !manifests.iter().any(|o| o.emits.contains(l)) {
-                p.push(Problem { severity: "warning", kind: "no_emitter", detail: format!("{} слушает {}, но его никто не публикует", m.name, l) });
+                p.push(Problem {
+                    severity: "warning", kind: "no_emitter", detail: format!("{} слушает {}, но его никто не публикует", m.name, l)
+                });
             }
         }
         for e in m.emits {
             if !manifests.iter().any(|o| o.listens.contains(e)) {
-                p.push(Problem { severity: "info", kind: "no_listener", detail: format!("{} публикует {}, но подписчиков нет", m.name, e) });
+                p.push(Problem {
+                    severity: "info", kind: "no_listener", detail: format!("{} публикует {}, но подписчиков нет", m.name, e)
+                });
             }
         }
         for r in m.reads {
             if !owners.contains_key(r) {
-                p.push(Problem { severity: "warning", kind: "no_state_owner", detail: format!("{} читает {}, но владельца нет", m.name, r) });
+                p.push(Problem {
+                    severity: "warning", kind: "no_state_owner", detail: format!("{} читает {}, но владельца нет", m.name, r)
+                });
             }
         }
     }
@@ -182,7 +192,11 @@ pub fn report(s: &Snapshot) -> serde_json::Value {
     for (k, n) in &actual {
         if (k.kind == "event" || k.kind == "request" || k.kind == "state_read") && !declared.contains(*k) {
             undeclared.push(serde_json::json!({ "edge": k, "count": n }));
-            problems.push(Problem { severity: "error", kind: "undeclared_edge", detail: format!("{} → {} ({} {}) нет в шапках", k.from, k.to, k.kind, k.name) });
+            problems.push(Problem {
+                severity: "error",
+                kind: "undeclared_edge",
+                detail: format!("{} → {} ({} {}) нет в шапках", k.from, k.to, k.kind, k.name),
+            });
         }
     }
     let unused: Vec<&EdgeKey> = declared.iter().filter(|k| !s.actual_edges.contains_key(*k)).collect();
@@ -217,7 +231,13 @@ pub fn report(s: &Snapshot) -> serde_json::Value {
 pub fn init_order(manifests: &[&'static Manifest]) -> Result<Vec<&'static str>, String> {
     let mut order = Vec::new();
     let mut state: HashMap<&str, u8> = HashMap::new(); // 1 — в стеке, 2 — готов
-    fn visit(m: &'static Manifest, all: &[&'static Manifest], st: &mut HashMap<&'static str, u8>, out: &mut Vec<&'static str>, path: &mut Vec<&'static str>) -> Result<(), String> {
+    fn visit(
+        m: &'static Manifest,
+        all: &[&'static Manifest],
+        st: &mut HashMap<&'static str, u8>,
+        out: &mut Vec<&'static str>,
+        path: &mut Vec<&'static str>,
+    ) -> Result<(), String> {
         match st.get(m.name) {
             Some(2) => return Ok(()),
             Some(1) => {

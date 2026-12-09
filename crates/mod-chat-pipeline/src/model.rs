@@ -104,7 +104,13 @@ pub struct ChatMessage {
 pub enum ChatItem {
     Message(std::sync::Arc<ChatMessage>),
     /// Сообщение удалено модератором (CLEARMSG).
-    Deleted { channel: String, id: String },
+    Deleted {
+        channel: String,
+        id: String,
+    },
     /// Сообщения пользователя скрыты (таймаут/бан) или весь чат очищен (login = None).
-    Cleared { channel: String, login: Option<String> },
+    Cleared {
+        channel: String,
+        login: Option<String>,
+    },
 }

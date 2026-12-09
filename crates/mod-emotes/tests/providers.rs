@@ -48,7 +48,12 @@ fn index_priority_like_leafyrino() {
     // набор добавляется в любом порядке — результат зависит только от приоритета
     ix.apply(&set("7tv", 30, EmoteScope::Global, seventv::parse_set(r#"{"emotes":[{"id":"7g","name":"X"},{"id":"7g2","name":"OnlySeven"}]}"#).unwrap()));
     ix.apply(&set("bttv", 20, room(), bttv::parse_user(r#"{"channelEmotes":[{"id":"bc","code":"X"},{"id":"bc2","code":"Y"}]}"#).unwrap()));
-    ix.apply(&set("ffz", 10, EmoteScope::Global, ffz::parse_global(r#"{"default_sets":[1],"sets":{"1":{"id":1,"emoticons":[{"id":1,"name":"Y"},{"id":2,"name":"Z"}]}}}"#).unwrap()));
+    ix.apply(&set(
+        "ffz",
+        10,
+        EmoteScope::Global,
+        ffz::parse_global(r#"{"default_sets":[1],"sets":{"1":{"id":1,"emoticons":[{"id":1,"name":"Y"},{"id":2,"name":"Z"}]}}}"#).unwrap(),
+    ));
     ix.apply(&set("7tv", 30, room(), seventv::parse_user(r#"{"emote_set":{"emotes":[{"id":"7c","name":"Z"}]}}"#).unwrap()));
     assert_eq!(ix.find(Some("1"), "X").unwrap().id, "bc", "BTTV канала раньше 7TV глобального");
     assert_eq!(ix.find(Some("1"), "Z").unwrap().id, "7c", "любой канальный раньше любого глобального");

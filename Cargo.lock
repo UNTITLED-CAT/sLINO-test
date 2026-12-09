@@ -149,6 +149,7 @@ name = "core-api"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "log",
  "serde",
  "serde_json",
  "tokio",
@@ -165,6 +166,7 @@ name = "core-runtime"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "core-api",
  "futures-util",
  "inspector",

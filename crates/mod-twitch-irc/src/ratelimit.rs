@@ -16,11 +16,7 @@ pub struct SendLimiter {
 impl SendLimiter {
     /// Ok — можно отправлять (время записано). Err — причина отказа.
     pub fn check(&mut self, privileged: bool, now: Instant) -> Result<(), String> {
-        let (q, max, gap) = if privileged {
-            (&mut self.privileged, 99, Duration::from_millis(100))
-        } else {
-            (&mut self.pleb, 19, Duration::from_millis(1100))
-        };
+        let (q, max, gap) = if privileged { (&mut self.privileged, 99, Duration::from_millis(100)) } else { (&mut self.pleb, 19, Duration::from_millis(1100)) };
         if let Some(last) = q.back() {
             if *last + gap > now {
                 return Err("слишком быстро: подождите немного".into());
