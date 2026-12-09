@@ -14,11 +14,17 @@ pub struct Deps {
     pub user: mod_user::UserModule,
     pub irc: mod_twitch_irc::TwitchIrcModule,
     pub emotes: mod_emotes::EmotesModule,
+    pub api: mod_twitch_api::TwitchApiModule,
 }
 
 impl Default for Deps {
     fn default() -> Self {
-        Self { user: mod_user::UserModule::new(), irc: mod_twitch_irc::TwitchIrcModule::new(), emotes: mod_emotes::EmotesModule::standard() }
+        Self {
+            user: mod_user::UserModule::new(),
+            irc: mod_twitch_irc::TwitchIrcModule::new(),
+            emotes: mod_emotes::EmotesModule::standard(),
+            api: mod_twitch_api::TwitchApiModule::new(),
+        }
     }
 }
 
@@ -41,7 +47,12 @@ pub fn builder(data_dir: &Path, deps: Deps) -> anyhow::Result<core_runtime::Buil
     std::fs::create_dir_all(data_dir)?;
     let log = core_runtime::logfile::init(data_dir)?;
     core_api::log::info!("sLINO {} старт, папка данных {}, журнал {}", env!("CARGO_PKG_VERSION"), data_dir.display(), log.display());
-    Ok(Builder::new(data_dir.to_path_buf()).module(deps.user).module(deps.irc).module(deps.emotes).module(mod_chat_pipeline::ChatPipelineModule))
+    Ok(Builder::new(data_dir.to_path_buf())
+        .module(deps.user)
+        .module(deps.irc)
+        .module(deps.emotes)
+        .module(deps.api)
+        .module(mod_chat_pipeline::ChatPipelineModule))
 }
 
 /// Папка данных: --data-dir > SLINO_DATA > portable (файл `portable` рядом с exe) > %APPDATA%\sLINO.

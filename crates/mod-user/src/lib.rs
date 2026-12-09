@@ -31,7 +31,7 @@ core_api::module! {
             "settings.get", "settings.set", "settings.schema",
             "accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove",
             "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.set",
-            "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "pins.set_own",
+            "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "profiles.channel_meta", "pins.set_own",
         ],
         calls: [],
         reads: [],
@@ -249,6 +249,36 @@ impl Module for UserModule {
                                     Ok(prof.profiles[i].clone())
                                 }
                             };
+                            r.send(res);
+                        });
+                        on!('h, env, SetChannelMeta, |req, r| {
+                            let idx = prof.profiles.iter().position(|p| p.name == prof.active).unwrap();
+                            let ch = normalize_channel(&req.channel);
+                            let cur = prof.profiles[idx].channel_meta.get(&ch).cloned().unwrap_or_default();
+                            let mut v = serde_json::to_value(&cur).unwrap_or_default();
+                            let res = match (v.as_object_mut(), req.patch.as_object()) {
+                                (Some(o), Some(patch)) => {
+                                    for (k, val) in patch {
+                                        if !o.contains_key(k) {
+                                            continue;
+                                        }
+                                        o.insert(k.clone(), val.clone());
+                                    }
+                                    serde_json::from_value::<ChannelMeta>(v).map_err(|e| format!("неверные настройки канала: {e}"))
+                                }
+                                _ => Err("patch должен быть объектом".into()),
+                            };
+                            let res = res.map(|mut m| {
+                                m.alias = m.alias.filter(|a| !a.trim().is_empty()).map(|a| a.trim().to_string());
+                                let meta = &mut prof.profiles[idx].channel_meta;
+                                if m == ChannelMeta::default() {
+                                    meta.remove(&ch);
+                                } else {
+                                    meta.insert(ch, m.clone());
+                                }
+                                profiles::save(&dir, &prof);
+                                m
+                            });
                             r.send(res);
                         });
                         on!('h, env, SetAnonymous, |req, r| {

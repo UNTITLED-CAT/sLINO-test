@@ -61,6 +61,20 @@ async fn fake_helix(listener: TcpListener) {
                     "200 OK",
                     r#"{"data":[{"set_id":"subscriber","versions":[{"id":"12","title":"1-Year Subscriber","image_url_1x":"https://b/s12","image_url_2x":"https://b/s12x"}]}]}"#,
                 )
+            } else if req.starts_with("get /streams?") {
+                (
+                    "200 OK",
+                    r#"{"data":[{"user_login":"alpha","user_name":"Alpha","game_name":"Chess","title":"турнир","viewer_count":42,"started_at":"2026-12-09T10:00:00Z","language":"ru","tags":["Русский"]}]}"#,
+                )
+            } else if req.starts_with("get /users?login=alice ") {
+                (
+                    "200 OK",
+                    r#"{"data":[{"id":"11","login":"alice","display_name":"Alice","profile_image_url":"https://a/alice.png","created_at":"2020-01-02T00:00:00Z"}]}"#,
+                )
+            } else if req.starts_with("get /search/channels?") {
+                ("200 OK", r#"{"data":[{"broadcaster_login":"zeta","display_name":"Zeta","is_live":true,"game_name":"Art"}]}"#)
+            } else if req.starts_with("post /moderation/bans?broadcaster_id=1&moderator_id=777 ") && req.contains(r#""duration":600"#) {
+                ("200 OK", "{}")
             } else {
                 ("404 Not Found", "{}")
             };
@@ -112,16 +126,15 @@ async fn ui_bridge_on_real_core() {
     let rt = Builder::new(dir.clone())
         .module(UserModule { validator: Arc::new(NoValidator), store: Some(Arc::new(MemoryStore::default())) })
         .module(TwitchIrcModule { url })
-        .module(
-            EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]).helix(helix),
-        )
+        .module(EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]))
+        .module(mod_twitch_api::TwitchApiModule::with(helix))
         .module(mod_chat_pipeline::ChatPipelineModule)
         .module(ui)
         .start()
         .unwrap();
 
     let seen: Seen = Arc::default();
-    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection", "notify.event", "badges.changed"] {
+    for s in ["chat", "profiles.changed", "settings.changed", "irc.connection", "notify.event", "badges.changed", "channels.changed"] {
         h.on(s, sink(&seen, s)).unwrap();
     }
     h.on("nope", sink(&seen, "nope")).unwrap();
@@ -175,6 +188,20 @@ async fn ui_bridge_on_real_core() {
     let err = h.call("profiles.channels.add", json!({ "profile": "чужой", "channel": "x" })).await.unwrap_err();
     assert!(err.contains("активного"), "{err}");
 
+    // Helix: данные стрима, своё имя канала, карточка, поиск, модерация.
+    wait(&seen, |n, v| n == "channels.changed" && v["login"] == "alpha" && v["live"] == true && v["viewers"] == 42).await;
+    let i = ok(&h, "channels.update", json!({ "channel": "alpha", "patch": { "alias": "Шахматы", "watched": true } })).await;
+    assert_eq!((i["alias"].as_str(), i["watched"].as_bool(), i["category"].as_str()), (Some("Шахматы"), Some(true), Some("Chess")), "{i}");
+    let card = ok(&h, "users.card", json!({ "channel": "alpha", "login": "alice" })).await;
+    assert_eq!((card["avatar_url"].as_str(), card["created_at"].as_i64()), (Some("https://a/alice.png"), Some(1577923200000)), "{card}");
+    let hits = ok(&h, "channels.search", json!({ "query": "ze" })).await;
+    assert_eq!(hits[0]["login"], "zeta");
+    ok(&h, "mod.action", json!({ "channel": "alpha", "login": "alice", "action": { "kind": "timeout", "seconds": 600 } })).await;
+    assert!(
+        h.call("mod.action", json!({ "channel": "alpha", "login": "alice", "action": { "kind": "ban" } })).await.is_err(),
+        "бан без ответа Helix должен дать ошибку"
+    );
+
     // Анонимный режим: флаг в профиле, привязка аккаунта не трогается.
     let r = ok(&h, "profiles.set_anonymous", json!({ "profile": active, "on": true })).await;
     assert!(r.get("Ok").is_some(), "{r}");
@@ -183,7 +210,6 @@ async fn ui_bridge_on_real_core() {
     // Заглушки и ошибки.
     assert_eq!(ok(&h, "emotes.list", json!({ "channel": "alpha" })).await, json!([]));
     assert!(ok(&h, "pins.get", json!({ "channel": "alpha" })).await.is_null());
-    assert!(h.call("mod.action", json!({})).await.unwrap_err().contains("пока нет"));
     assert!(h.call("нет.такого", json!({})).await.is_err());
     assert!(h.call("chat.history", json!({ "channel": 1 })).await.unwrap_err().contains("аргументы"));
 

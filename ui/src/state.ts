@@ -100,11 +100,12 @@ async function boot() {
     core.call("pins.get", { channel: ch }).then((p) => setPins(ch, p));
     loadBadges(ch);
   }
-  setEmoteSets(await core.call("emotes.list", { channel: ui.channel }));
+  await loadEmotes(ui.channel);
   setAppSettings("v", await core.call("settings.get", {}));
   setAccounts(await core.call("accounts.list", {}));
   setRules(await core.call("notify.rules", {}));
   setEvents(await core.call("notify.pending", {}));
+  if (document.hasFocus()) markSeen(events.filter((e) => !e.seen && e.channel === ui.channel).map((e) => e.id));
 }
 boot();
 
@@ -117,16 +118,38 @@ core.on("chat", (item) => {
     setChannels((c) => c.login === ch, produce((c) => { c.unread++; if ((item as ChatMessage).flags.mentions_self) c.mentions++; }));
   }
 });
-core.on("channels.changed", (info) => setChannels((c) => c.login === info.login, info));
+core.on("channels.changed", (info) => {
+  // счётчики непрочитанного ведёт интерфейс: ядро их не знает, не затираем
+  const i = channels.findIndex((c) => c.login === info.login);
+  if (i < 0) setChannels(channels.length, info);
+  else setChannels(i, { ...info, unread: channels[i].unread, mentions: channels[i].mentions });
+});
 core.on("pins.changed", ({ channel, pin }) => setPins(channel, pin));
 core.on("settings.changed", (v) => setAppSettings("v", v));
 core.on("accounts.changed", (list) => setAccounts(list));
 core.on("profiles.changed", (p) => { const i = profiles.findIndex((x) => x.name === p.name); if (i >= 0) setProfiles(i, reconcile(p)); });
+/** Наборы эмоутов для пикера: свои у каждого канала. */
+let emotesFor = "";
+export async function loadEmotes(ch: string) {
+  emotesFor = ch;
+  const sets = await core.call("emotes.list", { channel: ch });
+  if (emotesFor === ch) setEmoteSets(reconcile(sets));
+}
+core.on("emotes.changed", ({ channel }) => { if (!channel || channel === ui.channel) loadEmotes(ui.channel); });
 core.on("badges.changed", ({ channel }) => {
   if (channel) loadBadges(channel);
   else for (const ch of new Set([...channels.map((c) => c.login), ...profiles.flatMap((p) => p.channels)])) loadBadges(ch);
 });
-core.on("notify.event", (e) => setEvents(produce((l) => { l.push(e); })));
+core.on("notify.event", (e) => {
+  // уже смотрю этот чат в активном окне — уведомление сразу прочитано, индикатор не зажигаем
+  if (e.channel === ui.channel && ui.win === "open" && document.hasFocus()) {
+    core.call("notify.mark_seen", { ids: [e.id] });
+    return;
+  }
+  setEvents(produce((l) => { l.push(e); }));
+});
+// окно снова в фокусе: всё непрочитанное по открытому чату считается увиденным
+window.addEventListener("focus", () => markSeen(events.filter((e) => !e.seen && e.channel === ui.channel).map((e) => e.id)));
 
 export function toggleOverlay(o: Overlay) {
   setUi("overlay", ui.overlay === o ? "none" : o);
@@ -168,7 +191,7 @@ export function jumpToNext() {
 
 export function openChannel(login: string, seeAll = true, keepOverlay = false) {
   // скрытие и развёртывание закрепа общие для всех каналов: при смене канала не сбрасываются
-  if (login !== ui.channel) setUi({ channel: login, reply: null, thread: null, ctx: null });
+  if (login !== ui.channel) { setUi({ channel: login, reply: null, thread: null, ctx: null }); loadEmotes(login); }
   if (!keepOverlay) setUi("overlay", "none");
   setChannels((c) => c.login === login, { unread: 0, mentions: 0 });
   core.call("channels.mark_read", { channel: login });
@@ -318,7 +341,7 @@ export function sendText(text: string, replyTo: ReplyTo | null, channel = ui.cha
   if (!text) return;
   sentHistory.push(text);
   // своё сообщение придёт обратно потоком chat (эхо Twitch через конвейер ядра)
-  core.call("irc.send", { channel, text, reply_parent_id: replyTo?.id ?? null });
+  core.call("irc.send", { channel, text, reply_parent_id: replyTo?.id ?? null }).catch((e) => toast("Не отправлено: " + String(e)));
 }
 
 export function sendDraft() {

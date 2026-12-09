@@ -533,3 +533,6 @@ body.view-user .popup-body, body.view-thread .popup-body { flex: 1; min-height: 
 body.view-settings, body.view-user, body.view-thread { background: #151e28; }
 body.app .popup-title { cursor: default; user-select: none; }
 .badge-img { background: none; border-radius: 0; object-fit: contain; }
+/* полоса стрима: одна строка с многоточием, без переноса «● В / эфире» */
+.pin-lines b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pin-lines b .pin-sub { display: inline; overflow: visible; }

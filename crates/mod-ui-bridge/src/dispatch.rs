@@ -44,9 +44,14 @@ pub const IMPLEMENTED: &[&str] = &[
     "accounts.remove",
     "channels.info",
     "badges.list",
+    "emotes.list",
     "notify.pending",
     "notify.mark_seen",
     "users.card",
+    "channels.update",
+    "channels.search",
+    "mod.action",
+    "irc.rejoin",
 ];
 
 /// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
@@ -54,7 +59,7 @@ pub const STUBBED: &[&str] =
     &["pins.get", "emotes.list", "notify.pending", "notify.rules", "notify.mark_seen", "channels.search", "channels.mark_read", "channels.update"];
 
 /// Есть в макете, но ядро пока не умеет: вызов даёт понятную ошибку.
-pub const NOT_YET: &[&str] = &["mod.action", "irc.rejoin"];
+pub const NOT_YET: &[&str] = &[];
 
 fn args<T: DeserializeOwned>(name: &str, v: Value) -> Result<T, String> {
     serde_json::from_value(v).map_err(|e| format!("{name}: неверные аргументы: {e}"))
@@ -73,14 +78,9 @@ fn core_result<T: Serialize>(r: Result<T, String>) -> Result<Value, String> {
     to_json(r)
 }
 
-/// Канал без данных Helix: пока есть только то, что знает профиль.
-pub fn channel_info(login: &str) -> Value {
-    json!({
-        "login": login, "display_name": login, "live": false, "title": null, "category": null,
-        "viewers": null, "started_at": null, "unread": 0, "mentions": 0, "language": null, "tags": [],
-        "modes": { "slow_seconds": null, "followers_minutes": null, "subs_only": false, "emote_only": false, "unique": false },
-        "watched": false, "self_is_mod": false, "alias": null, "muted": false, "live_alert": false,
-    })
+fn info(c: &Caller, sh: &Shared, login: &str) -> Value {
+    let p = c.read::<Profile>(mod_user::keys::PROFILE);
+    crate::channel_info(sh, p.as_deref(), login)
 }
 
 fn norm_channel(c: &str) -> String {
@@ -215,7 +215,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             if let Some(i) = index {
                 ask(c, EditProfile(Edit::Move(ch.clone(), i))).await??;
             }
-            Ok(channel_info(&ch))
+            Ok(info(c, sh, &ch))
         }
         "profiles.channels.remove" => {
             #[derive(serde::Deserialize)]
@@ -283,7 +283,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
                 channels: Vec<String>,
             }
             let A { channels } = args(name, a)?;
-            Ok(Value::Array(channels.iter().map(|ch| channel_info(&norm_channel(ch))).collect()))
+            Ok(Value::Array(channels.iter().map(|ch| info(c, sh, &norm_channel(ch))).collect()))
         }
         "badges.list" => {
             // глобальные + канала (канал важнее): ключ «имя/версия» → { title, url, url_2x }
@@ -319,7 +319,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             Ok(Value::Null)
         }
         "users.card" => {
-            // Пока без Helix: только то, что видно в чате (последнее сообщение человека в канале).
+            // Helix (аватар, даты) + то, что видно в чате (цвет, бейджи). Нет сети или входа — только чат.
             #[derive(serde::Deserialize)]
             struct A {
                 channel: String,
@@ -327,6 +327,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             }
             let A { channel, login } = args(name, a)?;
             let login = login.trim_start_matches('@').to_lowercase();
+            let helix = ask(c, mod_twitch_api::GetUser { login: login.clone(), channel: Some(norm_channel(&channel)) }).await.ok().and_then(|r| r.ok());
             let msgs = ask(c, ChatHistory { channel: norm_channel(&channel), limit: usize::MAX }).await?;
             let last = msgs.iter().rev().find(|m| m.author.login == login);
             let titles: Vec<String> = {
@@ -345,12 +346,12 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             };
             Ok(json!({
                 "login": login,
-                "display_name": last.map(|m| m.author.display_name.clone()).unwrap_or_else(|| login.clone()),
-                "user_id": last.map(|m| m.author.id.clone()).unwrap_or_default(),
-                "avatar_url": null,
+                "display_name": helix.as_ref().map(|u| u.display_name.clone()).or_else(|| last.map(|m| m.author.display_name.clone())).unwrap_or_else(|| login.clone()),
+                "user_id": helix.as_ref().map(|u| u.user_id.clone()).or_else(|| last.map(|m| m.author.id.clone())).unwrap_or_default(),
+                "avatar_url": helix.as_ref().and_then(|u| u.avatar_url.clone()),
                 "color": last.and_then(|m| m.author.color.clone()),
-                "created_at": 0,
-                "followed_at": null,
+                "created_at": helix.as_ref().and_then(|u| u.created_at).unwrap_or(0),
+                "followed_at": helix.as_ref().and_then(|u| u.followed_at),
                 "sub_months": null,
                 "sub_tier": null,
                 "badges": titles,
@@ -360,14 +361,69 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
         }
         // ---- заглушки ----
         "pins.get" | "channels.mark_read" => Ok(Value::Null),
-        "emotes.list" | "notify.rules" | "channels.search" => Ok(json!([])),
-        "channels.update" => {
+        "emotes.list" => {
             #[derive(serde::Deserialize)]
             struct A {
                 channel: String,
             }
             let A { channel } = args(name, a)?;
-            Ok(channel_info(&norm_channel(&channel)))
+            let room = sh.badges.lock().unwrap().room_of.get(&norm_channel(&channel)).cloned();
+            Ok(crate::emote_sets(sh, room.as_deref()))
+        }
+        "notify.rules" => Ok(json!([])),
+        "channels.update" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                patch: Value,
+            }
+            let A { channel, patch } = args(name, a)?;
+            let ch = norm_channel(&channel);
+            ask(c, SetChannelMeta { channel: ch.clone(), patch }).await??;
+            Ok(info(c, sh, &ch))
+        }
+        "channels.search" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                query: String,
+            }
+            let A { query } = args(name, a)?;
+            to_json(ask(c, mod_twitch_api::SearchChannels(query)).await??)
+        }
+        "mod.action" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                login: String,
+                action: Value,
+            }
+            let A { channel, login, action } = args(name, a)?;
+            let act = match action["kind"].as_str() {
+                Some("timeout") => mod_twitch_api::ModAction::Timeout(action["seconds"].as_u64().unwrap_or(600) as u32),
+                Some("ban") => mod_twitch_api::ModAction::Ban,
+                Some("unban") => mod_twitch_api::ModAction::Unban,
+                Some("delete") => mod_twitch_api::ModAction::Delete(action["message_id"].as_str().ok_or("нет message_id")?.to_string()),
+                _ => return Err(format!("неизвестное действие модерации: {action}")),
+            };
+            ask(c, mod_twitch_api::Moderate { channel: norm_channel(&channel), login: login.trim_start_matches('@').to_lowercase(), action: act }).await??;
+            Ok(Value::Null)
+        }
+        "irc.rejoin" => {
+            // выйти и снова войти, сохранив место канала в списке
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+            }
+            let A { channel } = args(name, a)?;
+            let ch = norm_channel(&channel);
+            let pos = c
+                .read::<Profile>(mod_user::keys::PROFILE)
+                .and_then(|p| p.channels.iter().position(|x| *x == ch))
+                .ok_or(format!("канала {ch} нет в профиле"))?;
+            ask(c, EditProfile(Edit::Part(ch.clone()))).await??;
+            ask(c, EditProfile(Edit::Join(ch.clone()))).await??;
+            ask(c, EditProfile(Edit::Move(ch, pos))).await??;
+            Ok(Value::Null)
         }
         n if NOT_YET.contains(&n) => Err(format!("{n}: в ядре пока нет (нужен модуль twitch-api)")),
         n => Err(format!("нет запроса «{n}»")),

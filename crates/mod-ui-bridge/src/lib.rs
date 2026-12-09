@@ -30,14 +30,15 @@ core_api::module! {
         name: "ui-bridge",
         depends_on: ["user", "twitch-irc", "chat-pipeline"],
         emits: [],
-        listens: ["settings.changed", "accounts.changed", "profiles.changed", "profiles.switched", "irc.connection", "irc.room", "badges.set"],
+        listens: ["settings.changed", "accounts.changed", "profiles.changed", "profiles.switched", "irc.connection", "irc.room", "irc.roomstate", "irc.self_state", "badges.set", "twitch.stream", "emotes.set"],
         serves: [],
         calls: [
             "chat.history", "irc.send",
             "settings.get", "settings.set", "settings.schema",
             "accounts.list", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
             "profiles.list", "profiles.use", "profiles.create", "profiles.delete", "profiles.edit", "profiles.set",
-            "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "pins.set_own",
+            "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "profiles.channel_meta", "pins.set_own",
+            "twitch.user", "twitch.search", "twitch.mod",
         ],
         reads: ["profiles.active", "accounts.list"],
         writes: [],
@@ -83,16 +84,86 @@ impl UiBridge {
 }
 
 /// Потоки, на которые можно подписаться.
-pub const STREAMS: [&str; 7] = ["chat", "settings.changed", "accounts.changed", "profiles.changed", "irc.connection", "notify.event", "badges.changed"];
+pub const STREAMS: [&str; 9] = [
+    "chat",
+    "settings.changed",
+    "accounts.changed",
+    "profiles.changed",
+    "irc.connection",
+    "notify.event",
+    "badges.changed",
+    "channels.changed",
+    "emotes.changed",
+];
 /// Потоки, которые макет уже слушает, но ядро ещё не шлёт (нужен twitch-api):
 /// подписка принимается молча, без ошибки.
-pub const RESERVED: [&str; 2] = ["channels.changed", "pins.changed"];
+pub const RESERVED: [&str; 1] = ["pins.changed"];
 
 /// Что мост помнит сам: уведомления и бейджи (их читают запросы из отдельных задач).
 #[derive(Default)]
 pub(crate) struct Shared {
     pub notify: Mutex<Vec<Value>>,
     pub badges: Mutex<Badges>,
+    /// что ядро знает о каналах: данные стрима, режимы чата, мои права
+    pub chans: Mutex<HashMap<String, Chan>>,
+    /// наборы эмоутов: (провайдер, область) → (приоритет, набор)
+    pub emotes: Mutex<HashMap<(&'static str, EmoteScope), (u8, Arc<core_api::emotes::EmoteMap>)>>,
+}
+
+const PROVIDER_TITLE: [(&str, &str); 3] = [("7tv", "7TV"), ("bttv", "BetterTTV"), ("ffz", "FrankerFaceZ")];
+
+/// Наборы для пикера: сначала канала, потом глобальные; внутри — по приоритету провайдера, эмоуты по имени.
+pub(crate) fn emote_sets(sh: &Shared, room: Option<&str>) -> Value {
+    let all = sh.emotes.lock().unwrap();
+    let mut keys: Vec<_> = all
+        .iter()
+        .filter(|((_, sc), (_, m))| !m.is_empty() && (*sc == EmoteScope::Global || Some(sc) == room.map(|r| EmoteScope::Room(r.to_string())).as_ref()))
+        .collect();
+    keys.sort_by_key(|((p, sc), (prio, _))| (*sc == EmoteScope::Global, *prio, *p));
+    Value::Array(
+        keys.into_iter()
+            .map(|((p, sc), (_, m))| {
+                let name = PROVIDER_TITLE.iter().find(|(k, _)| k == p).map(|(_, t)| *t).unwrap_or(p);
+                let mut list: Vec<_> = m.values().collect();
+                list.sort_by_key(|e| e.name.to_lowercase());
+                json!({
+                    "provider": p,
+                    "title": format!("{name} · {}", if *sc == EmoteScope::Global { "глобальные" } else { "канал" }),
+                    "emotes": list.iter().map(|e| json!({ "id": e.id, "name": e.name, "url": e.image_url, "zero_width": e.zero_width })).collect::<Vec<_>>(),
+                })
+            })
+            .collect(),
+    )
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct Chan {
+    pub stream: Option<mod_twitch_api::StreamInfo>,
+    pub slow: Option<u32>,
+    pub followers: Option<i32>,
+    pub subs: bool,
+    pub emote: bool,
+    pub r9k: bool,
+    pub self_mod: bool,
+}
+
+/// ChannelInfo для интерфейса (тип в ui/src/types/needed.ts).
+pub(crate) fn channel_info(sh: &Shared, profile: Option<&mod_user::Profile>, login: &str) -> Value {
+    let c = sh.chans.lock().unwrap().get(login).cloned().unwrap_or_default();
+    let meta = profile.and_then(|p| p.channel_meta.get(login).cloned()).unwrap_or_default();
+    let s = c.stream.clone().unwrap_or_default();
+    json!({
+        "login": login,
+        "display_name": s.display_name.clone().unwrap_or_else(|| login.to_string()),
+        "live": s.live, "title": s.title, "category": s.category, "viewers": s.viewers, "started_at": s.started_at,
+        "unread": 0, "mentions": 0, "language": s.language, "tags": s.tags,
+        "modes": {
+            "slow_seconds": c.slow.filter(|v| *v > 0),
+            "followers_minutes": c.followers.filter(|v| *v >= 0),
+            "subs_only": c.subs, "emote_only": c.emote, "unique": c.r9k,
+        },
+        "watched": meta.watched, "self_is_mod": c.self_mod, "alias": meta.alias, "muted": meta.muted, "live_alert": meta.live_alert,
+    })
 }
 
 #[derive(Default)]
@@ -223,6 +294,11 @@ impl Module for UiBridge {
                             subs.send("accounts.changed", &serde_json::to_value(&*e.0)?);
                         } else if let Some(e) = env.event::<ProfileChanged>() {
                             subs.send("profiles.changed", &serde_json::to_value(&*e.new)?);
+                            for ch in &e.new.channels {
+                                if e.old.channel_meta.get(ch) != e.new.channel_meta.get(ch) {
+                                    subs.send("channels.changed", &channel_info(&shared, Some(&e.new), ch));
+                                }
+                            }
                         } else if let Some(e) = env.event::<ProfileSwitched>() {
                             subs.send("profiles.changed", &serde_json::to_value(&*e.new)?);
                         } else if let Some(e) = env.event::<ConnectionChanged>() {
@@ -236,6 +312,36 @@ impl Module for UiBridge {
                             if has {
                                 subs.send("badges.changed", &json!({ "channel": e.channel.trim_start_matches('#').to_lowercase() }));
                             }
+                        } else if let Some(e) = env.event::<core_api::emotes::EmoteSetLoaded>() {
+                            if e.error.is_none() {
+                                shared.emotes.lock().unwrap().insert((e.provider, e.scope.clone()), (e.priority, e.emotes.clone()));
+                                let channel = match &e.scope {
+                                    EmoteScope::Global => None,
+                                    EmoteScope::Room(r) => shared.badges.lock().unwrap().room_of.iter().find(|(_, id)| *id == r).map(|(c, _)| c.clone()),
+                                };
+                                subs.send("emotes.changed", &json!({ "channel": channel }));
+                            }
+                        } else if let Some(e) = env.event::<mod_twitch_api::StreamInfo>() {
+                            shared.chans.lock().unwrap().entry(e.channel.clone()).or_default().stream = Some(e.clone());
+                            let p = ctx.read::<mod_user::Profile>(mod_user::keys::PROFILE);
+                            subs.send("channels.changed", &channel_info(&shared, p.as_deref(), &e.channel));
+                        } else if let Some(e) = env.event::<mod_twitch_irc::RoomModes>() {
+                            {
+                                let mut l = shared.chans.lock().unwrap();
+                                let c = l.entry(e.channel.clone()).or_default();
+                                if e.slow.is_some() { c.slow = e.slow; }
+                                if e.followers.is_some() { c.followers = e.followers; }
+                                if let Some(v) = e.subs { c.subs = v; }
+                                if let Some(v) = e.emote { c.emote = v; }
+                                if let Some(v) = e.r9k { c.r9k = v; }
+                            }
+                            let p = ctx.read::<mod_user::Profile>(mod_user::keys::PROFILE);
+                            subs.send("channels.changed", &channel_info(&shared, p.as_deref(), &e.channel));
+                        } else if let Some(e) = env.event::<mod_twitch_irc::SelfState>() {
+                            let ch = e.channel.trim_start_matches('#').to_lowercase();
+                            shared.chans.lock().unwrap().entry(ch.clone()).or_default().self_mod = e.moderator || e.broadcaster;
+                            let p = ctx.read::<mod_user::Profile>(mod_user::keys::PROFILE);
+                            subs.send("channels.changed", &channel_info(&shared, p.as_deref(), &ch));
                         } else if let Some(e) = env.event::<BadgeSetLoaded>() {
                             let channel = {
                                 let mut b = shared.badges.lock().unwrap();

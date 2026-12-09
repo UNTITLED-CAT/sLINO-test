@@ -81,6 +81,22 @@ pub struct Profile {
     pub pins: BTreeMap<String, OwnPin>,
     /// Анонимный режим: читать без аккаунта, не снимая привязку (переключатель в меню ⋮).
     pub anonymous: bool,
+    /// Свои настройки каналов: имя в списке, заглушение, отслеживание, оповещение о стриме.
+    pub channel_meta: BTreeMap<String, ChannelMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
+#[ts(export)]
+#[serde(default)]
+pub struct ChannelMeta {
+    /// своё имя канала в списке
+    pub alias: Option<String>,
+    /// без счётчиков и уведомлений
+    pub muted: bool,
+    /// оповещать о начале стрима
+    pub live_alert: bool,
+    /// «отмеченный» чат: на него действуют правила наблюдения
+    pub watched: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -398,6 +414,16 @@ pub struct SetAnonymous {
 impl Request for SetAnonymous {
     const NAME: &'static str = "profiles.set_anonymous";
     type Response = Result<(), String>;
+}
+
+/// Поменять свои настройки канала в активном профиле. `patch` — поля ChannelMeta (alias, muted, live_alert, watched).
+pub struct SetChannelMeta {
+    pub channel: String,
+    pub patch: serde_json::Value,
+}
+impl Request for SetChannelMeta {
+    const NAME: &'static str = "profiles.channel_meta";
+    type Response = Result<ChannelMeta, String>;
 }
 
 /// Свой закреп канала в активном профиле; `text: None` — убрать.

@@ -1,0 +1,19 @@
+[package]
+name = "mod-twitch-api"
+version.workspace = true
+edition.workspace = true
+description = "Модуль twitch-api: всё, что берётся из Twitch Helix (данные стрима, пользователи, поиск, модерация, бейджи)"
+
+[dependencies]
+core-api.workspace = true
+mod-user.workspace = true
+mod-twitch-irc.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+reqwest.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+core-runtime.workspace = true

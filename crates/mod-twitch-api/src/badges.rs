@@ -1,6 +1,4 @@
-//! Бейджи Twitch (Helix chat/badges). Часть модуля emotes: те же «картинки чата», те же события канала.
-//! Helix требует токен: берём первый аккаунт из `accounts.list`. Без аккаунтов бейджи не грузятся
-//! (в чате остаются текстовые), после входа загружаются сами.
+//! Бейджи Twitch (Helix chat/badges): разбор ответа.
 
 use core_api::emotes::{BadgeImage, BadgeMap};
 use serde::Deserialize;
@@ -35,21 +33,6 @@ pub fn parse(json: &str) -> Result<BadgeMap, String> {
             })
         })
         .collect())
-}
-
-/// Адрес Helix (для тестов — SLINO_HELIX_API).
-pub fn helix() -> String {
-    crate::api_base("SLINO_HELIX_API", "https://api.twitch.tv/helix")
-}
-
-pub async fn load(base: &str, room: Option<&str>, client_id: &str, token: &str) -> Result<BadgeMap, String> {
-    let url = match room {
-        None => format!("{base}/chat/badges/global"),
-        Some(r) => format!("{base}/chat/badges?broadcaster_id={r}"),
-    };
-    let r = reqwest::Client::new().get(&url).header("Client-Id", client_id).bearer_auth(token).send().await.map_err(|e| format!("сеть: {e}"))?;
-    let r = r.error_for_status().map_err(|e| format!("Helix badges: {}", e.status().map(|s| s.to_string()).unwrap_or_default()))?;
-    parse(&r.text().await.map_err(|e| e.to_string())?)
 }
 
 #[cfg(test)]

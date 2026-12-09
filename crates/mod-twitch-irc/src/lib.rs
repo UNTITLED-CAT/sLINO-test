@@ -21,7 +21,7 @@ core_api::module! {
     static MANIFEST = {
         name: "twitch-irc",
         depends_on: ["user"],
-        emits: ["irc.message", "irc.connection", "irc.room", "irc.self_state"],
+        emits: ["irc.message", "irc.connection", "irc.room", "irc.roomstate", "irc.self_state"],
         listens: ["profiles.switched", "profiles.changed"],
         serves: ["irc.send"],
         calls: ["accounts.get_token"],
@@ -60,6 +60,34 @@ pub struct RoomJoined {
 }
 impl Event for RoomJoined {
     const NAME: &'static str = "irc.room";
+}
+
+/// Режимы чата из ROOMSTATE. `None` — в этой строке поля не было (Twitch шлёт только изменившиеся).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RoomModes {
+    pub channel: String,
+    /// секунды, 0 — выключен
+    pub slow: Option<u32>,
+    /// минуты, -1 — выключено, 0 — любые фолловеры
+    pub followers: Option<i32>,
+    pub subs: Option<bool>,
+    pub emote: Option<bool>,
+    pub r9k: Option<bool>,
+}
+impl Event for RoomModes {
+    const NAME: &'static str = "irc.roomstate";
+}
+
+pub fn parse_room_modes(m: &IrcMessage) -> Option<RoomModes> {
+    let flag = |k: &str| m.tag(k).map(|v| v == "1");
+    Some(RoomModes {
+        channel: m.channel()?.trim_start_matches('#').to_lowercase(),
+        slow: m.tag("slow").and_then(|v| v.parse().ok()),
+        followers: m.tag("followers-only").and_then(|v| v.parse().ok()),
+        subs: flag("subs-only"),
+        emote: flag("emote-only"),
+        r9k: flag("r9k"),
+    })
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -270,6 +298,9 @@ fn handle_conn(st: &mut St, ctx: &Ctx, ev: ConnEvent) {
             (ConnKind::Read, "ROOMSTATE") => {
                 if let (Some(ch), Some(id)) = (m.channel(), m.tag("room-id")) {
                     ctx.emit(RoomJoined { channel: ch.to_string(), room_id: id.to_string() });
+                }
+                if let Some(modes) = parse_room_modes(&m) {
+                    ctx.emit(modes);
                 }
             }
             (ConnKind::Read, "PRIVMSG" | "USERNOTICE" | "CLEARCHAT" | "CLEARMSG" | "NOTICE") => {

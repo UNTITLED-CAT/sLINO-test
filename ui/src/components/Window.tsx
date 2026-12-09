@@ -15,9 +15,12 @@ import { ContextMenu } from "./ContextMenu";
 import { SettingsWindow } from "./Settings";
 import { ChatPopout } from "./Popout";
 
+// часы для времени в эфире: тикают раз в 20 с
+const [now, setNow] = createSignal(Date.now());
+setInterval(() => setNow(Date.now()), 20_000);
 const uptime = (t: number | null) => {
   if (!t) return "";
-  const min = Math.round((Date.UTC(2026, 11, 9, 11, 52) - t) / 60000);
+  const min = Math.max(0, Math.floor((now() - t) / 60000));
   return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
 };
 
@@ -280,7 +283,7 @@ function Feed() {
     prevLen = len;
     queueMicrotask(() => {
       if (paused() || ui.focus) setNewCount((n) => n + added);
-      else el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      else el.scrollTop = el.scrollHeight; // мгновенно: плавная прокрутка не успевает за быстрым чатом и «застревает» на паузе
       measure();
     });
   }, { defer: true }));

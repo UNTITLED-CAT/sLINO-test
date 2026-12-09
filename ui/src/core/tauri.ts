@@ -26,6 +26,14 @@ export const tauriCore: CoreBridge = {
   },
 };
 
+// Windows: отпущенный Alt (в т.ч. после Shift+Alt — смены раскладки) включает «режим меню» окна,
+// и следующая буква уходит в него, а не в поле ввода. Гасим Alt сами; смену раскладки это не трогает.
+if (isApp) {
+  const eatAlt = (e: KeyboardEvent) => { if (e.key === "Alt" || e.key === "AltGraph") e.preventDefault(); };
+  window.addEventListener("keydown", eatAlt, true);
+  window.addEventListener("keyup", eatAlt, true);
+}
+
 /** Окно приложения: свернуть / закрыть / таскать за шапку. */
 export async function windowAction(a: "minimize" | "close") {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

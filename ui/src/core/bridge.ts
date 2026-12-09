@@ -70,6 +70,7 @@ export type Streams = {
   "channels.changed": ChannelInfo;      // эфир, зрители, ROOMSTATE, счётчики
   "pins.changed": { channel: string; pin: PinnedMessage | null };
   "notify.event": NotifyEvent;
+  "emotes.changed": { channel: string | null }; // null — глобальные наборы
   "badges.changed": { channel: string | null }; // null — глобальные (перечитать все каналы)
   "irc.connection": { kind: "read" | "write"; state: "connected" | "reconnecting" | "offline"; detail: string | null; login: string | null; since: number };
 };
