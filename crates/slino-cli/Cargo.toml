@@ -1,0 +1,35 @@
+[package]
+name = "slino-cli"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "slino_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "slino"
+path = "src/main.rs"
+
+[dependencies]
+core-api.workspace = true
+core-runtime.workspace = true
+mod-settings.workspace = true
+mod-accounts.workspace = true
+mod-profiles.workspace = true
+mod-twitch-irc.workspace = true
+mod-emotes-7tv.workspace = true
+mod-chat-pipeline.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+arboard = { version = "3", default-features = false }
+windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_Foundation"] }
+
+[dev-dependencies]
+futures-util.workspace = true
+tokio-tungstenite.workspace = true

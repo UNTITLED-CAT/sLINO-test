@@ -1,0 +1,15 @@
+[package]
+name = "core-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+core-api.workspace = true
+inspector.workspace = true
+tokio.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+futures-util.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

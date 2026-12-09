@@ -1,0 +1,270 @@
+//! Модуль «chat-pipeline»: строки IRC → готовые сообщения (ники, эмоуты, ссылки, хайлайты).
+//! Шаги живут внутри одного актора; их порядок и время видны в отчёте проверочной части.
+
+pub mod colors;
+pub mod links;
+pub mod model;
+pub mod steps;
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use core_api::pipeline::Pipeline;
+use core_api::{BoxFuture, Ctx, Module, Request};
+use mod_accounts::Account;
+use mod_emotes_7tv::EmoteIndex;
+use mod_profiles::{Profile, ProfileSwitched};
+use mod_settings::Settings;
+use mod_twitch_irc::parser::IrcMessage;
+use mod_twitch_irc::IrcLine;
+use model::*;
+use steps::{Draft, Snap};
+
+core_api::module! {
+    static MANIFEST = {
+        name: "chat-pipeline",
+        depends_on: ["settings", "accounts", "profiles", "emotes-7tv", "twitch-irc"],
+        emits: [],
+        listens: ["irc.message", "profiles.switched"],
+        serves: ["chat.history"],
+        calls: [],
+        reads: ["settings", "profiles.active", "emotes.7tv", "accounts.list"],
+        writes: ["metrics.chat-pipeline"],
+        streams: ["chat"],
+        steps: [steps::IGNORE, steps::AUTHOR, steps::FRAGMENTS, steps::HIGHLIGHTS],
+    }
+}
+
+pub const STREAM: &str = "chat";
+pub const METRICS_KEY: &str = "metrics.chat-pipeline";
+
+/// Последние сообщения канала (новые в конце).
+pub struct ChatHistory {
+    pub channel: String,
+    pub limit: usize,
+}
+impl Request for ChatHistory {
+    const NAME: &'static str = "chat.history";
+    type Response = Vec<Arc<ChatMessage>>;
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+}
+
+/// Обработчик без рантайма: удобно тестировать.
+pub struct Processor {
+    pipeline: Pipeline<Draft, Snap>,
+    history: HashMap<String, VecDeque<Arc<ChatMessage>>>,
+    local_id: u64,
+    pub processed: u64,
+    pub dropped: HashMap<&'static str, u64>,
+}
+
+impl Default for Processor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Processor {
+    pub fn new() -> Self {
+        Self { pipeline: Pipeline::build(steps::all_steps()), history: HashMap::new(), local_id: 0, processed: 0, dropped: HashMap::new() }
+    }
+
+    fn blank(&mut self, irc: &IrcMessage, kind: MessageKind) -> ChatMessage {
+        let id = irc.tag("id").map(String::from).unwrap_or_else(|| {
+            self.local_id += 1;
+            format!("local-{}", self.local_id)
+        });
+        ChatMessage {
+            id,
+            channel: irc.channel().unwrap_or("").to_lowercase(),
+            timestamp: irc.tag("tmi-sent-ts").and_then(|t| t.parse().ok()).unwrap_or_else(now_ms),
+            kind,
+            author: Author::default(),
+            badges: vec![],
+            system_text: None,
+            text: String::new(),
+            fragments: vec![],
+            reply_to: None,
+            flags: Flags::default(),
+            highlight: None,
+        }
+    }
+
+    fn system(&mut self, irc: &IrcMessage, text: String) -> ChatMessage {
+        let mut m = self.blank(irc, MessageKind::System);
+        m.system_text = Some(text);
+        m
+    }
+
+    /// Обработать строку IRC. Возвращает элементы для потока "chat".
+    pub fn handle(&mut self, irc: Arc<IrcMessage>, snap: &Snap) -> Vec<ChatItem> {
+        let mut out = Vec::new();
+        let draft_msg = match irc.command.as_str() {
+            "PRIVMSG" => {
+                let raw = irc.trailing().unwrap_or("");
+                let (kind, text) = match raw.strip_prefix("\u{1}ACTION ").map(|t| t.trim_end_matches('\u{1}')) {
+                    Some(t) => (MessageKind::Action, t.to_string()),
+                    None => (MessageKind::Chat, raw.to_string()),
+                };
+                let mut m = self.blank(&irc, kind);
+                m.text = text;
+                Some(m)
+            }
+            "USERNOTICE" => {
+                let mut m = self.blank(&irc, MessageKind::UserNotice);
+                m.system_text = irc.tag("system-msg").map(String::from);
+                if irc.params.len() > 1 {
+                    m.text = irc.trailing().unwrap_or("").to_string();
+                }
+                Some(m)
+            }
+            "NOTICE" => {
+                let t = irc.trailing().unwrap_or("").to_string();
+                Some(self.system(&irc, t))
+            }
+            "CLEARCHAT" => {
+                let ch = irc.channel().unwrap_or("").to_lowercase();
+                let user = if irc.params.len() > 1 { irc.trailing().map(|u| u.to_lowercase()) } else { None };
+                let text = match (&user, irc.tag("ban-duration")) {
+                    (Some(u), Some(d)) => format!("{u} получил таймаут на {d} с"),
+                    (Some(u), None) => format!("{u} забанен"),
+                    (None, _) => "Чат очищен модератором".to_string(),
+                };
+                self.mark_deleted(&ch, |m| user.as_deref().is_none_or(|u| m.author.login == u));
+                out.push(ChatItem::Cleared { channel: ch, login: user });
+                Some(self.system(&irc, text))
+            }
+            "CLEARMSG" => {
+                let ch = irc.channel().unwrap_or("").to_lowercase();
+                if let Some(id) = irc.tag("target-msg-id") {
+                    self.mark_deleted(&ch, |m| m.id == id);
+                    out.push(ChatItem::Deleted { channel: ch, id: id.to_string() });
+                }
+                None
+            }
+            _ => None,
+        };
+        let Some(msg) = draft_msg else { return out };
+        let mut draft = Draft { irc, msg };
+        match self.pipeline.run(&mut draft, snap) {
+            Ok(()) => {
+                self.processed += 1;
+                let m = Arc::new(draft.msg);
+                let max = snap.settings.max_messages.max(1);
+                let h = self.history.entry(m.channel.clone()).or_default();
+                h.push_back(m.clone());
+                while h.len() > max {
+                    h.pop_front();
+                }
+                out.push(ChatItem::Message(m));
+            }
+            Err((_, reason)) => *self.dropped.entry(reason).or_default() += 1,
+        }
+        out
+    }
+
+    fn mark_deleted(&mut self, channel: &str, pred: impl Fn(&ChatMessage) -> bool) {
+        if let Some(h) = self.history.get_mut(channel) {
+            for m in h.iter_mut() {
+                if m.kind != MessageKind::System && pred(m) && !m.flags.deleted {
+                    let mut c = (**m).clone();
+                    c.flags.deleted = true;
+                    *m = Arc::new(c);
+                }
+            }
+        }
+    }
+
+    pub fn history(&self, channel: &str, limit: usize) -> Vec<Arc<ChatMessage>> {
+        let ch = mod_profiles::normalize_channel(channel);
+        self.history.get(&ch).map(|h| h.iter().skip(h.len().saturating_sub(limit)).cloned().collect()).unwrap_or_default()
+    }
+
+    /// Профиль сменился: история каналов, которых нет в новом профиле, удаляется.
+    pub fn retain_channels(&mut self, channels: &[String]) {
+        self.history.retain(|c, _| channels.contains(c));
+    }
+
+    pub fn metrics(&self) -> serde_json::Value {
+        serde_json::json!({
+            "order": self.pipeline.order(),
+            "steps": self.pipeline.stats(),
+            "problems": self.pipeline.problems,
+            "processed": self.processed,
+            "dropped": self.dropped,
+        })
+    }
+}
+
+/// Снимок состояния для шагов.
+pub fn snapshot(ctx: &Ctx) -> Snap {
+    let profile = ctx.read::<Profile>(mod_profiles::STATE_KEY).unwrap_or_default();
+    let self_login = profile.account.as_ref().and_then(|id| {
+        ctx.read::<Vec<Account>>(mod_accounts::STATE_KEY).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone()))
+    });
+    Snap {
+        settings: ctx.read::<Settings>(mod_settings::STATE_KEY).unwrap_or_default(),
+        profile,
+        emotes: ctx.read::<EmoteIndex>(mod_emotes_7tv::STATE_KEY),
+        self_login,
+    }
+}
+
+pub struct ChatPipelineModule;
+
+impl Module for ChatPipelineModule {
+    fn manifest(&self) -> &'static core_api::Manifest {
+        &MANIFEST
+    }
+
+    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
+        Box::pin(async move {
+            let sink = ctx.streams().open::<ChatItem>(STREAM, MANIFEST.name);
+            let mut p = Processor::new();
+            ctx.write(METRICS_KEY, p.metrics());
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            let mut last_written = 0u64;
+            let mut last_write_at = std::time::Instant::now() - Duration::from_secs(1);
+            loop {
+                tokio::select! {
+                    env = ctx.recv() => {
+                        let Some(env) = env else { break };
+                        if let Some(line) = env.event::<IrcLine>() {
+                            let snap = snapshot(&ctx);
+                            for item in p.handle(line.msg.clone(), &snap) {
+                                sink.push(item);
+                            }
+                            // Метрики: сразу, если не писали дольше 200 мс; иначе — по таймеру раз в секунду.
+                            if last_write_at.elapsed() >= Duration::from_millis(200) {
+                                last_write_at = std::time::Instant::now();
+                                last_written = p.processed + p.dropped.values().sum::<u64>();
+                                ctx.write(METRICS_KEY, p.metrics());
+                            }
+                            continue;
+                        }
+                        if let Some(e) = env.event::<ProfileSwitched>() {
+                            p.retain_channels(&e.new.channels);
+                            continue;
+                        }
+                        if let Ok((req, r)) = env.into_request::<ChatHistory>() {
+                            r.send(p.history(&req.channel, req.limit));
+                        }
+                    }
+                    _ = tick.tick() => {
+                        let total = p.processed + p.dropped.values().sum::<u64>();
+                        if total != last_written {
+                            last_written = total;
+                            last_write_at = std::time::Instant::now();
+                            ctx.write(METRICS_KEY, p.metrics());
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })
+    }
+}

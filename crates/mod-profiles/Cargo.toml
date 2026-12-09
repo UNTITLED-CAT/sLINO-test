@@ -1,0 +1,11 @@
+[package]
+name = "mod-profiles"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+core-api.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

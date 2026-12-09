@@ -1,0 +1,5 @@
+{"id":"01HKQT8EWR000ESSWF3625XCS4","name":"Global Emotes","flags":0,"emotes":[
+ {"id":"01F6MQ33FG000FFJ97ZB8MWV52","name":"EZ","flags":0,"data":{"id":"01F6MQ33FG000FFJ97ZB8MWV52","name":"EZ","flags":0,"animated":false,"host":{"url":"//cdn.7tv.app/emote/01F6MQ33FG000FFJ97ZB8MWV52","files":[{"name":"1x.webp","width":32,"height":32},{"name":"2x.webp","width":64,"height":64}]}}},
+ {"id":"01F6NACCD80006SZ7ZW5FMWKWK","name":"RainTime","flags":1,"data":{"id":"01F6NACCD80006SZ7ZW5FMWKWK","name":"RainTime","flags":256,"animated":true,"host":{"url":"//cdn.7tv.app/emote/01F6NACCD80006SZ7ZW5FMWKWK","files":[{"name":"1x.webp"}]}}},
+ {"id":"01GB2S2FH80004QBGSQ0JR3J0M","name":"peepoHey","flags":0,"data":{"id":"01GB2S2FH80004QBGSQ0JR3J0M","name":"peepoHey","flags":0,"animated":true,"host":{"url":"//cdn.7tv.app/emote/01GB2S2FH80004QBGSQ0JR3J0M","files":[]}}}
+]}
