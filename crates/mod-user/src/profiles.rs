@@ -77,6 +77,96 @@ pub struct Profile {
     pub ignored_phrases: Vec<String>,
     /// Свои цвета ников: login → `#rrggbb`.
     pub user_colors: BTreeMap<String, String>,
+    /// Свои закрепы: канал → закреп. Показываются, когда у канала нет закрепа Twitch.
+    pub pins: BTreeMap<String, OwnPin>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
+pub struct OwnPin {
+    pub text: String,
+    /// Сообщение чата, из которого сделан закреп (если из сообщения).
+    pub message_id: Option<String>,
+    /// Время, мс с эпохи.
+    #[ts(type = "number")]
+    pub at: i64,
+}
+
+/// Части профиля для переноса между профилями.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProfilePart {
+    Channels,
+    Highlights,
+    /// Игнорируемые пользователи и фразы.
+    Ignores,
+    UserColors,
+    Pins,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum MigrateMode {
+    /// Добавить недостающее, существующее в целевом профиле не трогать.
+    Merge,
+    /// Заменить часть целиком.
+    Replace,
+}
+
+/// Перенести части `from` в `to`.
+pub fn migrate(from: &Profile, to: &mut Profile, parts: &[ProfilePart], mode: MigrateMode) {
+    fn merge_vec<T: Clone + PartialEq>(dst: &mut Vec<T>, src: &[T], mode: MigrateMode) {
+        match mode {
+            MigrateMode::Replace => *dst = src.to_vec(),
+            MigrateMode::Merge => {
+                for x in src {
+                    if !dst.contains(x) {
+                        dst.push(x.clone());
+                    }
+                }
+            }
+        }
+    }
+    fn merge_map<V: Clone>(dst: &mut BTreeMap<String, V>, src: &BTreeMap<String, V>, mode: MigrateMode) {
+        match mode {
+            MigrateMode::Replace => *dst = src.clone(),
+            MigrateMode::Merge => {
+                for (k, v) in src {
+                    dst.entry(k.clone()).or_insert_with(|| v.clone());
+                }
+            }
+        }
+    }
+    for part in parts {
+        match part {
+            ProfilePart::Channels => {
+                merge_vec(&mut to.channels, &from.channels, mode);
+                if to.active_channel.as_ref().map(|c| !to.channels.contains(c)).unwrap_or(true) {
+                    to.active_channel = to.channels.first().cloned();
+                }
+            }
+            ProfilePart::Highlights => {
+                // при слиянии одинаковым считается правило с тем же шаблоном
+                if mode == MigrateMode::Merge {
+                    for h in &from.highlights {
+                        if !to.highlights.iter().any(|x| x.pattern == h.pattern && x.regex == h.regex) {
+                            to.highlights.push(h.clone());
+                        }
+                    }
+                } else {
+                    to.highlights = from.highlights.clone();
+                }
+            }
+            ProfilePart::Ignores => {
+                merge_vec(&mut to.ignored_users, &from.ignored_users, mode);
+                merge_vec(&mut to.ignored_phrases, &from.ignored_phrases, mode);
+            }
+            ProfilePart::UserColors => merge_map(&mut to.user_colors, &from.user_colors, mode),
+            ProfilePart::Pins => merge_map(&mut to.pins, &from.pins, mode),
+        }
+    }
 }
 
 impl Profile {
@@ -242,11 +332,54 @@ pub fn channel_diff(old: &[String], new: &[String]) -> (Vec<String>, Vec<String>
 
 // ---- запросы и события ----
 
+/// Все профили целиком; активный — в состоянии `profiles.active`.
 pub struct ListProfiles;
 impl Request for ListProfiles {
     const NAME: &'static str = "profiles.list";
-    /// (имена, активный)
-    type Response = (Vec<String>, String);
+    type Response = Vec<Profile>;
+}
+
+/// Копия профиля под новым именем. Аккаунт не копируется: один аккаунт — один профиль.
+pub struct CopyProfile {
+    pub from: String,
+    pub name: String,
+}
+impl Request for CopyProfile {
+    const NAME: &'static str = "profiles.copy";
+    type Response = Result<Profile, String>;
+}
+
+pub struct MigrateProfile {
+    pub from: String,
+    pub to: String,
+    pub parts: Vec<ProfilePart>,
+    pub mode: MigrateMode,
+}
+impl Request for MigrateProfile {
+    const NAME: &'static str = "profiles.migrate";
+    /// Целевой профиль после переноса.
+    type Response = Result<Profile, String>;
+}
+
+/// Привязать аккаунт (user_id) к любому профилю или снять (None — анонимное чтение).
+pub struct SetProfileAccount {
+    pub profile: String,
+    pub account: Option<String>,
+}
+impl Request for SetProfileAccount {
+    const NAME: &'static str = "profiles.set_account";
+    type Response = Result<Profile, String>;
+}
+
+/// Свой закреп канала в активном профиле; `text: None` — убрать.
+pub struct SetOwnPin {
+    pub channel: String,
+    pub text: Option<String>,
+    pub message_id: Option<String>,
+}
+impl Request for SetOwnPin {
+    const NAME: &'static str = "pins.set_own";
+    type Response = Result<Profile, String>;
 }
 
 pub struct CreateProfile(pub String);
@@ -329,6 +462,27 @@ mod tests {
         assert!(apply(&mut p, Edit::SetUserColor("a".into(), Some("red".into()))).is_err());
         apply(&mut p, Edit::SetUserColor("@Bob".into(), Some("#ff0000".into()))).unwrap();
         assert_eq!(p.user_colors["bob"], "#ff0000");
+    }
+
+    #[test]
+    fn migrate_parts() {
+        let mut a = Profile::named("a");
+        a.channels = vec!["x".into(), "y".into()];
+        a.highlights = vec![HighlightRule::word("бобр", "#ff0000")];
+        a.user_colors.insert("bob".into(), "#111111".into());
+        a.ignored_users = vec!["spam".into()];
+        let mut b = Profile::named("b");
+        b.channels = vec!["y".into(), "z".into()];
+        b.user_colors.insert("bob".into(), "#222222".into());
+        migrate(&a, &mut b, &[ProfilePart::Channels, ProfilePart::UserColors, ProfilePart::Highlights], MigrateMode::Merge);
+        assert_eq!(b.channels, vec!["y", "z", "x"]);
+        assert_eq!(b.user_colors["bob"], "#222222", "слияние не трогает существующее");
+        assert_eq!(b.highlights.len(), 1);
+        assert!(b.ignored_users.is_empty(), "игноры не выбраны — не переносятся");
+        migrate(&a, &mut b, &[ProfilePart::Channels, ProfilePart::UserColors], MigrateMode::Replace);
+        assert_eq!(b.channels, vec!["x", "y"]);
+        assert_eq!(b.user_colors["bob"], "#111111");
+        assert_eq!(b.active_channel.as_deref(), Some("y"), "активный канал сохраняется, если он остался");
     }
 
     #[test]

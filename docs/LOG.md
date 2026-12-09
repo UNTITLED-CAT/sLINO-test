@@ -33,6 +33,7 @@
 | 1+ | Документы, сборка exe, пуш | 11:32 | 11:36 | ~4 мин | [stage-1/after-audit.md](stage-1/after-audit.md) | — |
 | UI | Анализ итогового макета (sLINO-bp.html) против задачи проекта и ядра | 14:28 | 14:34 | ~6 мин | [документ](https://claude.ai/artifact/Gd9NA6GqWWjmB7v81uzrwQ) | — |
 | 1+ | Схема настроек из ядра (`settings.schema`), запись полей профиля, хайлайты с regex/регистром/условием | 14:41 | 14:46 | ~5 мин | [settings-schema.md](settings-schema.md), bindings/settings-schema.json | +~450 строк, 58 тестов |
+| 1+ | Запросы под макет: profiles.copy / migrate / set_account, pins.set_own, profiles.list → Profile[] | 14:54 | 14:58 | ~4 мин | crates/mod-user | +~250 строк, 62 теста |
 
 ## Наблюдения для анализа
 

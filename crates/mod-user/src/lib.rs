@@ -31,6 +31,7 @@ core_api::module! {
             "settings.get", "settings.set", "settings.schema",
             "accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove",
             "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.set",
+            "profiles.copy", "profiles.migrate", "profiles.set_account", "pins.set_own",
         ],
         calls: [],
         reads: [],
@@ -208,7 +209,65 @@ impl Module for UserModule {
                         });
 
                         // ---- профили ----
-                        on!('h, env, ListProfiles, |_, r| { r.send((prof.profiles.iter().map(|p| p.name.clone()).collect(), prof.active.clone())) });
+                        on!('h, env, ListProfiles, |_, r| { r.send(prof.profiles.clone()) });
+                        on!('h, env, CopyProfile, |req, r| {
+                            let name = req.name.trim().to_string();
+                            let res = match prof.profiles.iter().find(|p| p.name == req.from).cloned() {
+                                None => Err(format!("нет профиля «{}»", req.from)),
+                                Some(_) if name.is_empty() || prof.profiles.iter().any(|p| p.name == name) => Err(format!("профиль «{name}» уже есть или имя пустое")),
+                                Some(src) => {
+                                    let copy = Profile { name, account: None, ..src };
+                                    prof.profiles.push(copy.clone());
+                                    profiles::save(&dir, &prof);
+                                    Ok(copy)
+                                }
+                            };
+                            r.send(res);
+                        });
+                        on!('h, env, MigrateProfile, |req, r| {
+                            let src = prof.profiles.iter().find(|p| p.name == req.from).cloned();
+                            let dst = prof.profiles.iter().position(|p| p.name == req.to);
+                            let res = match (src, dst) {
+                                (None, _) => Err(format!("нет профиля «{}»", req.from)),
+                                (_, None) => Err(format!("нет профиля «{}»", req.to)),
+                                (Some(_), Some(_)) if req.from == req.to => Err("перенос в тот же профиль".to_string()),
+                                (Some(src), Some(i)) => {
+                                    profiles::migrate(&src, &mut prof.profiles[i], &req.parts, req.mode);
+                                    profiles::save(&dir, &prof);
+                                    Ok(prof.profiles[i].clone())
+                                }
+                            };
+                            r.send(res);
+                        });
+                        on!('h, env, SetProfileAccount, |req, r| {
+                            let res = match (prof.profiles.iter().position(|p| p.name == req.profile), &req.account) {
+                                (None, _) => Err(format!("нет профиля «{}»", req.profile)),
+                                (Some(_), Some(id)) if !acc.list.iter().any(|a| &a.user_id == id) => Err(format!("нет аккаунта {id}")),
+                                (Some(i), _) => {
+                                    prof.profiles[i].account = req.account.clone();
+                                    profiles::save(&dir, &prof);
+                                    Ok(prof.profiles[i].clone())
+                                }
+                            };
+                            r.send(res);
+                        });
+                        on!('h, env, SetOwnPin, |req, r| {
+                            let idx = prof.profiles.iter().position(|p| p.name == prof.active).unwrap();
+                            let ch = normalize_channel(&req.channel);
+                            let p = &mut prof.profiles[idx];
+                            match req.text.filter(|t| !t.trim().is_empty()) {
+                                Some(text) => {
+                                    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                                    p.pins.insert(ch, OwnPin { text, message_id: req.message_id, at });
+                                }
+                                None => {
+                                    p.pins.remove(&ch);
+                                }
+                            }
+                            let res = Ok(p.clone());
+                            profiles::save(&dir, &prof);
+                            r.send(res);
+                        });
                         on!('h, env, CreateProfile, |req, r| {
                             let name = req.0.trim().to_string();
                             if name.is_empty() || prof.profiles.iter().any(|p| p.name == name) {

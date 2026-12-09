@@ -23,7 +23,7 @@ impl Validator for FakeValidator {
 }
 
 mod probe {
-    core_api::module! { static MANIFEST = { name: "probe", depends_on: ["user"], emits: [], listens: ["accounts.invalid", "accounts.changed"], serves: [], calls: ["accounts.list", "accounts.remove", "profiles.edit", "settings.schema", "profiles.set"], reads: ["profiles.active"], writes: [], streams: [] } }
+    core_api::module! { static MANIFEST = { name: "probe", depends_on: ["user"], emits: [], listens: ["accounts.invalid", "accounts.changed"], serves: [], calls: ["profiles.create", "accounts.list", "accounts.remove", "profiles.edit", "settings.schema", "profiles.set", "profiles.copy", "profiles.migrate", "profiles.set_account", "pins.set_own", "profiles.list"], reads: ["profiles.active"], writes: [], streams: [] } }
 }
 
 /// Что увидел зонд; тест проверяет это снаружи.
@@ -35,6 +35,11 @@ struct Report {
     profile_account_after_remove: Option<Option<String>>,
     schema_sections: usize,
     set_highlights: usize,
+    copy_account: Option<Option<String>>,
+    migrated_highlights: usize,
+    bad_account_rejected: bool,
+    pin_text: Option<String>,
+    profiles_listed: usize,
 }
 
 /// Зонд прогоняет сценарий изнутри ядра (вызовы идут через его контекст и попадают в проверку шапок).
@@ -68,6 +73,20 @@ impl Module for Probe {
             rep.schema_sections = ctx.call(mod_user::schema::GetSchema).await?.sections.len();
             let v = serde_json::json!([{"pattern": "бобр", "color": "#ff0000"}]);
             rep.set_highlights = ctx.call(SetProfileField { key: "highlights".into(), value: v }).await?.map_err(anyhow::Error::msg)?.highlights.len();
+            // Копия (без аккаунта), перенос хайлайтов, привязка аккаунта, свой закреп.
+            ctx.call(SetProfileAccount { profile: "default".into(), account: Some("1".into()) }).await?.map_err(anyhow::Error::msg)?;
+            let copy = ctx.call(CopyProfile { from: "default".into(), name: "work".into() }).await?.map_err(anyhow::Error::msg)?;
+            rep.copy_account = Some(copy.account.clone());
+            ctx.call(CreateProfile("empty".into())).await?.map_err(anyhow::Error::msg)?;
+            let m = ctx
+                .call(MigrateProfile { from: "default".into(), to: "empty".into(), parts: vec![ProfilePart::Highlights], mode: MigrateMode::Merge })
+                .await?
+                .map_err(anyhow::Error::msg)?;
+            rep.migrated_highlights = m.highlights.len();
+            rep.bad_account_rejected = ctx.call(SetProfileAccount { profile: "empty".into(), account: Some("999".into()) }).await?.is_err();
+            let p = ctx.call(SetOwnPin { channel: "#Forsen".into(), text: Some("свой закреп".into()), message_id: None }).await?.map_err(anyhow::Error::msg)?;
+            rep.pin_text = p.pins.get("forsen").map(|x| x.text.clone());
+            rep.profiles_listed = ctx.call(ListProfiles).await?.len();
             let _ = self.0.send(rep);
             Ok(())
         })
@@ -97,6 +116,11 @@ async fn token_check_and_remove() {
     assert_eq!(rep.profile_account_after_remove, Some(None));
     assert!(rep.schema_sections >= 6);
     assert_eq!(rep.set_highlights, 1);
+    assert_eq!(rep.copy_account, Some(None));
+    assert_eq!(rep.migrated_highlights, 1);
+    assert!(rep.bad_account_rejected);
+    assert_eq!(rep.pin_text.as_deref(), Some("свой закреп"));
+    assert_eq!(rep.profiles_listed, 3);
     assert!(store.get("2").unwrap().is_none());
     assert_eq!(store.get("3").unwrap().as_deref(), Some("whatever"));
     let _ = std::fs::remove_dir_all(&dir);

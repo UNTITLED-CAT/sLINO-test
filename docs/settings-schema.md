@@ -39,7 +39,7 @@
 | --- | --- | --- |
 | `condition` | редактор дерева условий: И / ИЛИ / НЕ + проверки | `Condition` (общий для хайлайтов и будущих правил уведомлений) |
 | `accounts` | вход (строка client_login, импорт из Leafyrino), список аккаунтов, удаление | `accounts.*` |
-| `profiles` | профили: создать, копировать, удалить, привязать аккаунт, снять аккаунт (аноним), перенос данных | `profiles.*` (копирование и перенос — следующий шаг ядра) |
+| `profiles` | профили: создать, копировать, удалить, привязать аккаунт, снять аккаунт (аноним), перенос данных | `profiles.list` (Profile[]), `profiles.create`, `profiles.copy {from, name}` (аккаунт не копируется), `profiles.delete`, `profiles.set_account {profile, account\|null}`, `profiles.migrate {from, to, parts, mode}` |
 
 ## Хайлайты
 
@@ -47,3 +47,9 @@
 Правило срабатывает, если совпал шаблон И выполнено условие. Защита от случайных срабатываний — через НЕ:
 `{"not": {"any": [{"author": ["nightbot"]}, {"is_reply": true}]}}` — «не от nightbot и не в ответах».
 Ошибочный regex просто не срабатывает.
+
+## Профили: перенос и свои закрепы
+
+- `profiles.migrate`: `parts` — любые из `channels`, `highlights`, `ignores` (пользователи и фразы), `user_colors`, `pins`; `mode` — `merge` (добавить недостающее, существующее не трогать) или `replace`. Если целевой профиль активный, ядро сразу заходит в новые каналы.
+- `pins.set_own {channel, text|null, message_id}` — свой закреп канала в активном профиле (`Profile.pins`). Порядок показа в жёлтой полосе решает интерфейс: закреп Twitch → свой → данные стрима.
+- События `settings.changed`, `accounts.changed`, `profiles.changed`, `profiles.switched` уже есть в ядре; в интерфейс их передаст `ui-bridge`.

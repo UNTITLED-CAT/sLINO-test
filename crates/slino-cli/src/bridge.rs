@@ -397,10 +397,10 @@ impl St {
                 None => self.warn(ctx, "нет активного канала"),
             },
             Cmd::ProfileList => match ctx.call(ListProfiles).await {
-                Ok((names, active)) => {
-                    for n in names {
-                        let mark = if n == active { "●" } else { " " };
-                        self.note(ctx, &format!("{mark} {n}"));
+                Ok(all) => {
+                    for p in all {
+                        let mark = if p.name == profile.name { "●" } else { " " };
+                        self.note(ctx, &format!("{mark} {}", p.name));
                     }
                     self.note(ctx, &format!("Активный: {} — {}, каналов: {}", profile.name, self.account_label(ctx, &profile), profile.channels.len()));
                 }
