@@ -146,7 +146,7 @@ impl Request for GetToken {
 
 /// Удалить аккаунт (по user_id или логину): токен стирается, профили с ним становятся анонимными.
 pub struct RemoveAccount(pub String);
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Removed {
     pub account: Account,
     /// Профили, от которых отвязан аккаунт.

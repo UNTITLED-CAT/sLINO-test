@@ -211,7 +211,7 @@ impl Module for TwitchIrcModule {
                 self_states: HashMap::new(),
                 limiter: SendLimiter::default(),
             };
-            st.set_account(&ctx, profile.account.clone()).await;
+            st.set_account(&ctx, profile.chat_account()).await;
 
             loop {
                 tokio::select! {
@@ -238,13 +238,13 @@ async fn handle_env(st: &mut St, ctx: &Ctx, env: Envelope) {
     if let Some(e) = env.event::<ProfileSwitched>() {
         let new = e.new.clone();
         st.sync_channels(&new.channels);
-        st.set_account(ctx, new.account.clone()).await;
+        st.set_account(ctx, new.chat_account()).await;
         return;
     }
     if let Some(e) = env.event::<ProfileChanged>() {
         let new = e.new.clone();
         st.sync_channels(&new.channels);
-        st.set_account(ctx, new.account.clone()).await;
+        st.set_account(ctx, new.chat_account()).await;
         return;
     }
     if let Ok((req, r)) = env.into_request::<SendMessage>() {

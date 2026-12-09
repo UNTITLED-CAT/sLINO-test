@@ -79,6 +79,8 @@ pub struct Profile {
     pub user_colors: BTreeMap<String, String>,
     /// Свои закрепы: канал → закреп. Показываются, когда у канала нет закрепа Twitch.
     pub pins: BTreeMap<String, OwnPin>,
+    /// Анонимный режим: читать без аккаунта, не снимая привязку (переключатель в меню ⋮).
+    pub anonymous: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
@@ -173,6 +175,15 @@ impl Profile {
     pub fn named(name: &str) -> Self {
         Self { name: name.into(), ..Default::default() }
     }
+
+    /// Аккаунт, от имени которого идёт чат: в анонимном режиме — никакого.
+    pub fn chat_account(&self) -> Option<String> {
+        if self.anonymous {
+            None
+        } else {
+            self.account.clone()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,6 +207,8 @@ pub fn normalize_channel(c: &str) -> String {
 pub enum Edit {
     Join(String),
     Part(String),
+    /// Переставить канал на позицию (0 — первый).
+    Move(String, usize),
     SetActiveChannel(String),
     SetAccount(Option<String>),
     AddHighlight(HighlightRule),
@@ -226,6 +239,12 @@ pub fn apply(p: &mut Profile, e: Edit) -> Result<(), String> {
             if p.active_channel.as_deref() == Some(c.as_str()) {
                 p.active_channel = p.channels.get(idx.min(p.channels.len().saturating_sub(1))).cloned();
             }
+        }
+        Edit::Move(c, to) => {
+            let c = normalize_channel(&c);
+            let idx = p.channels.iter().position(|x| *x == c).ok_or(format!("канала {c} нет в профиле"))?;
+            let ch = p.channels.remove(idx);
+            p.channels.insert(to.min(p.channels.len()), ch);
         }
         Edit::SetActiveChannel(c) => {
             let c = normalize_channel(&c);
@@ -369,6 +388,16 @@ pub struct SetProfileAccount {
 impl Request for SetProfileAccount {
     const NAME: &'static str = "profiles.set_account";
     type Response = Result<Profile, String>;
+}
+
+/// Включить/выключить анонимный режим профиля. Привязка аккаунта не меняется.
+pub struct SetAnonymous {
+    pub profile: String,
+    pub on: bool,
+}
+impl Request for SetAnonymous {
+    const NAME: &'static str = "profiles.set_anonymous";
+    type Response = Result<(), String>;
 }
 
 /// Свой закреп канала в активном профиле; `text: None` — убрать.

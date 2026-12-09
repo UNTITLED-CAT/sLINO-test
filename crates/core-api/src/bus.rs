@@ -154,6 +154,33 @@ impl Ctx {
     pub fn kernel(&self) -> Arc<dyn Kernel> {
         self.kernel.clone()
     }
+
+    /// Ручка для запросов из отдельных задач (несколько запросов сразу, не держа очередь модуля).
+    /// Запросы идут от имени модуля и проверяются по его шапке так же, как `call`.
+    pub fn caller(&self) -> Caller {
+        Caller { module: self.module, kernel: self.kernel.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub struct Caller {
+    pub module: &'static str,
+    kernel: Arc<dyn Kernel>,
+}
+
+impl Caller {
+    pub async fn call<R: Request>(&self, req: R) -> Result<R::Response> {
+        let rx = self.kernel.request(self.module, R::NAME, Box::new(req))?;
+        let any = tokio::time::timeout(REQUEST_TIMEOUT, rx)
+            .await
+            .map_err(|_| anyhow!("запрос {} не получил ответа за {:?}", R::NAME, REQUEST_TIMEOUT))?
+            .map_err(|_| anyhow!("модуль, обслуживающий {}, закрыл ответ", R::NAME))?;
+        any.downcast::<R::Response>().map(|b| *b).map_err(|_| anyhow!("ответ на {} другого типа", R::NAME))
+    }
+
+    pub fn read<T: Any + Send + Sync>(&self, key: &'static str) -> Option<Arc<T>> {
+        self.kernel.state_get(self.module, key)?.downcast::<T>().ok()
+    }
 }
 
 /// Запрос отчёта проверочной части (обслуживает ядро-рантайм через модуль inspector).

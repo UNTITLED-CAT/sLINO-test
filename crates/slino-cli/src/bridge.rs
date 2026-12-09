@@ -509,7 +509,7 @@ impl St {
                 match ctx.call(SendMessage { channel: ch, text, reply_to: None }).await {
                     Ok(Ok(())) => {}
                     Ok(Err(e)) => {
-                        if profile.account.is_none() {
+                        if profile.chat_account().is_none() {
                             self.warn(ctx, "вы не вошли: отправка недоступна. /login — войти");
                         } else {
                             self.warn(ctx, &e);

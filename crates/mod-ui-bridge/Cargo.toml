@@ -1,0 +1,20 @@
+[package]
+name = "mod-ui-bridge"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+core-api.workspace = true
+mod-user.workspace = true
+mod-twitch-irc.workspace = true
+mod-chat-pipeline.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+
+[dev-dependencies]
+core-runtime.workspace = true
+mod-emotes.workspace = true
+futures-util.workspace = true
+tokio-tungstenite.workspace = true

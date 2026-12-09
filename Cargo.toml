@@ -8,6 +8,7 @@ members = [
     "crates/mod-twitch-irc",
     "crates/mod-emotes",
     "crates/mod-chat-pipeline",
+    "crates/mod-ui-bridge",
     "crates/slino-cli",
 ]
 
@@ -24,6 +25,7 @@ mod-user = { path = "crates/mod-user" }
 mod-twitch-irc = { path = "crates/mod-twitch-irc" }
 mod-emotes = { path = "crates/mod-emotes" }
 mod-chat-pipeline = { path = "crates/mod-chat-pipeline" }
+mod-ui-bridge = { path = "crates/mod-ui-bridge" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

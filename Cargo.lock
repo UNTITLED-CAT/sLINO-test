@@ -750,6 +750,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mod-ui-bridge"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "core-api",
+ "core-runtime",
+ "futures-util",
+ "mod-chat-pipeline",
+ "mod-emotes",
+ "mod-twitch-irc",
+ "mod-user",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "mod-user"
 version = "0.1.0"
 dependencies = [

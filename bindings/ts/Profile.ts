@@ -22,4 +22,8 @@ user_colors: { [key in string]: string },
 /**
  * Свои закрепы: канал → закреп. Показываются, когда у канала нет закрепа Twitch.
  */
-pins: { [key in string]: OwnPin }, };
+pins: { [key in string]: OwnPin }, 
+/**
+ * Анонимный режим: читать без аккаунта, не снимая привязку (переключатель в меню ⋮).
+ */
+anonymous: boolean, };

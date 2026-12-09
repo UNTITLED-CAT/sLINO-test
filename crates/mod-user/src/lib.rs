@@ -31,7 +31,7 @@ core_api::module! {
             "settings.get", "settings.set", "settings.schema",
             "accounts.add_login_string", "accounts.import_leafyrino", "accounts.list", "accounts.get_token", "accounts.remove",
             "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit", "profiles.set",
-            "profiles.copy", "profiles.migrate", "profiles.set_account", "pins.set_own",
+            "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "pins.set_own",
         ],
         calls: [],
         reads: [],
@@ -247,6 +247,17 @@ impl Module for UserModule {
                                     prof.profiles[i].account = req.account.clone();
                                     profiles::save(&dir, &prof);
                                     Ok(prof.profiles[i].clone())
+                                }
+                            };
+                            r.send(res);
+                        });
+                        on!('h, env, SetAnonymous, |req, r| {
+                            let res = match prof.profiles.iter_mut().find(|p| p.name == req.profile) {
+                                None => Err(format!("нет профиля «{}»", req.profile)),
+                                Some(p) => {
+                                    p.anonymous = req.on;
+                                    profiles::save(&dir, &prof);
+                                    Ok(())
                                 }
                             };
                             r.send(res);

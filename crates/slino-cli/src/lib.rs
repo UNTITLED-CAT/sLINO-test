@@ -28,14 +28,20 @@ pub fn build(data_dir: &Path, bridge: Option<bridge::CliBridge>) -> anyhow::Resu
 }
 
 pub fn build_with(data_dir: &Path, deps: Deps, bridge: Option<bridge::CliBridge>) -> anyhow::Result<Arc<Runtime>> {
-    std::fs::create_dir_all(data_dir)?;
-    let log = core_runtime::logfile::init(data_dir)?;
-    core_api::log::info!("sLINO {} старт, папка данных {}, журнал {}", env!("CARGO_PKG_VERSION"), data_dir.display(), log.display());
-    let mut b = Builder::new(data_dir.to_path_buf()).module(deps.user).module(deps.irc).module(deps.emotes).module(mod_chat_pipeline::ChatPipelineModule);
+    let mut b = builder(data_dir, deps)?;
     if let Some(br) = bridge {
         b = b.module(br);
     }
     b.start()
+}
+
+/// Модули ядра без моста: мост (консоль или окно) добавляет тот, кто запускает.
+/// Окно (`slino-app`) берёт отсюда тот же набор модулей, что и консоль.
+pub fn builder(data_dir: &Path, deps: Deps) -> anyhow::Result<core_runtime::Builder> {
+    std::fs::create_dir_all(data_dir)?;
+    let log = core_runtime::logfile::init(data_dir)?;
+    core_api::log::info!("sLINO {} старт, папка данных {}, журнал {}", env!("CARGO_PKG_VERSION"), data_dir.display(), log.display());
+    Ok(Builder::new(data_dir.to_path_buf()).module(deps.user).module(deps.irc).module(deps.emotes).module(mod_chat_pipeline::ChatPipelineModule))
 }
 
 /// Папка данных: --data-dir > SLINO_DATA > portable (файл `portable` рядом с exe) > %APPDATA%\sLINO.

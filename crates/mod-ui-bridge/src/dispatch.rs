@@ -1,0 +1,296 @@
+//! Сопоставление «имя запроса интерфейса + JSON» → запрос ядра → JSON.
+//!
+//! Имена и аргументы — как в макете (`ui-mockup/src/core/bridge.ts`, тип `Requests`).
+//! Ответы ядра вида `Result<T, String>` уходят как `{ "Ok": T } | { "Err": "…" }` (так их
+//! сериализует serde и так их ждёт интерфейс). Ошибка самого вызова (нет такого запроса,
+//! неверные аргументы, ядро не ответило) — это `Err` функции: в окне она становится исключением.
+
+use core_api::{Caller, Request};
+use mod_chat_pipeline::model::ChatItem;
+use mod_chat_pipeline::ChatHistory;
+use mod_twitch_irc::SendMessage;
+use mod_user::schema::GetSchema;
+use mod_user::*;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::{json, Value};
+
+/// Запросы, которые доходят до ядра.
+pub const IMPLEMENTED: &[&str] = &[
+    "chat.history",
+    "irc.send",
+    "settings.get",
+    "settings.set",
+    "settings.schema",
+    "profiles.list",
+    "profiles.active",
+    "profiles.use",
+    "profiles.create",
+    "profiles.delete",
+    "profiles.set",
+    "profiles.copy",
+    "profiles.migrate",
+    "profiles.set_account",
+    "profiles.set_anonymous",
+    "profiles.channels.add",
+    "profiles.channels.remove",
+    "profiles.channels.move",
+    "pins.set_own",
+    "accounts.list",
+    "accounts.add_login_string",
+    "accounts.import_leafyrino",
+    "accounts.remove",
+    "channels.info",
+];
+
+/// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
+pub const STUBBED: &[&str] =
+    &["pins.get", "emotes.list", "notify.pending", "notify.rules", "notify.mark_seen", "channels.search", "channels.mark_read", "channels.update"];
+
+/// Есть в макете, но ядро пока не умеет: вызов даёт понятную ошибку.
+pub const NOT_YET: &[&str] = &["users.card", "mod.action", "irc.rejoin"];
+
+fn args<T: DeserializeOwned>(name: &str, v: Value) -> Result<T, String> {
+    serde_json::from_value(v).map_err(|e| format!("{name}: неверные аргументы: {e}"))
+}
+
+fn to_json<T: Serialize>(v: T) -> Result<Value, String> {
+    serde_json::to_value(v).map_err(|e| e.to_string())
+}
+
+async fn ask<R: Request>(c: &Caller, req: R) -> Result<R::Response, String> {
+    c.call(req).await.map_err(|e| e.to_string())
+}
+
+/// `Result<T, String>` ядра → `{Ok}|{Err}`.
+fn core_result<T: Serialize>(r: Result<T, String>) -> Result<Value, String> {
+    to_json(r)
+}
+
+/// Канал без данных Helix: пока есть только то, что знает профиль.
+pub fn channel_info(login: &str) -> Value {
+    json!({
+        "login": login, "display_name": login, "live": false, "title": null, "category": null,
+        "viewers": null, "started_at": null, "unread": 0, "mentions": 0, "language": null, "tags": [],
+        "modes": { "slow_seconds": null, "followers_minutes": null, "subs_only": false, "emote_only": false, "unique": false },
+        "watched": false, "self_is_mod": false, "alias": null, "muted": false, "live_alert": false,
+    })
+}
+
+fn norm_channel(c: &str) -> String {
+    c.trim().trim_start_matches('#').to_lowercase()
+}
+
+/// Правка каналов разрешена только для активного профиля: другие профили не держат соединений.
+fn check_active(c: &Caller, profile: &str) -> Result<(), String> {
+    let active = c.read::<Profile>(mod_user::keys::PROFILE).map(|p| p.name.clone());
+    match active {
+        Some(a) if a == profile => Ok(()),
+        Some(a) => Err(format!("каналы меняются только у активного профиля («{a}»), а не у «{profile}»")),
+        None => Err("нет активного профиля".into()),
+    }
+}
+
+pub async fn call(c: &Caller, name: &str, a: Value) -> Result<Value, String> {
+    #[derive(serde::Deserialize)]
+    struct Name {
+        name: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct KeyValue {
+        key: String,
+        value: String,
+    }
+
+    match name {
+        "chat.history" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                limit: usize,
+            }
+            let A { channel, limit } = args(name, a)?;
+            let msgs = ask(c, ChatHistory { channel: norm_channel(&channel), limit }).await?;
+            to_json(msgs.into_iter().map(ChatItem::Message).collect::<Vec<_>>())
+        }
+        "irc.send" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                text: String,
+                #[serde(default)]
+                reply_parent_id: Option<String>,
+            }
+            let A { channel, text, reply_parent_id } = args(name, a)?;
+            ask(c, SendMessage { channel: norm_channel(&channel), text, reply_to: reply_parent_id }).await??;
+            Ok(Value::Null)
+        }
+        "settings.get" => to_json(ask(c, GetSettings).await?),
+        "settings.schema" => to_json(ask(c, GetSchema).await?),
+        "settings.set" => {
+            let KeyValue { key, value } = args(name, a)?;
+            core_result(ask(c, SetSetting { key, value }).await?)
+        }
+        "profiles.list" => to_json(ask(c, ListProfiles).await?),
+        // активный профиль целиком (с какого профиля и канала открыть окно)
+        "profiles.active" => to_json(c.read::<Profile>(mod_user::keys::PROFILE).map(|p| (*p).clone())),
+        "profiles.use" => {
+            let Name { name: n } = args(name, a)?;
+            ask(c, UseProfile(n)).await??;
+            Ok(Value::Null)
+        }
+        "profiles.create" => {
+            let Name { name: n } = args(name, a)?;
+            core_result(ask(c, CreateProfile(n)).await?)
+        }
+        "profiles.delete" => {
+            let Name { name: n } = args(name, a)?;
+            core_result(ask(c, DeleteProfile(n)).await?)
+        }
+        "profiles.set" => {
+            // value — JSON-текст значения (так же, как settings.set)
+            let KeyValue { key, value } = args(name, a)?;
+            let value: Value = serde_json::from_str(&value).map_err(|e| format!("profiles.set: value не JSON: {e}"))?;
+            core_result(ask(c, SetProfileField { key, value }).await?)
+        }
+        "profiles.copy" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                from: String,
+                name: String,
+            }
+            let A { from, name: n } = args(name, a)?;
+            core_result(ask(c, CopyProfile { from, name: n }).await?.map(|_| ()))
+        }
+        "profiles.migrate" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                from: String,
+                to: String,
+                parts: Vec<ProfilePart>,
+                mode: MigrateMode,
+            }
+            let A { from, to, parts, mode } = args(name, a)?;
+            core_result(ask(c, MigrateProfile { from, to, parts, mode }).await?)
+        }
+        "profiles.set_account" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                profile: String,
+                account: Option<String>,
+            }
+            let A { profile, account } = args(name, a)?;
+            core_result(ask(c, SetProfileAccount { profile, account }).await?)
+        }
+        "profiles.set_anonymous" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                profile: String,
+                on: bool,
+            }
+            let A { profile, on } = args(name, a)?;
+            core_result(ask(c, SetAnonymous { profile, on }).await?)
+        }
+        "profiles.channels.add" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                profile: String,
+                channel: String,
+                #[serde(default)]
+                index: Option<usize>,
+            }
+            let A { profile, channel, index } = args(name, a)?;
+            check_active(c, &profile)?;
+            let ch = norm_channel(&channel);
+            if ch.is_empty() {
+                return Err("пустое имя канала".into());
+            }
+            ask(c, EditProfile(Edit::Join(ch.clone()))).await??;
+            if let Some(i) = index {
+                ask(c, EditProfile(Edit::Move(ch.clone(), i))).await??;
+            }
+            Ok(channel_info(&ch))
+        }
+        "profiles.channels.remove" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                profile: String,
+                channel: String,
+            }
+            let A { profile, channel } = args(name, a)?;
+            check_active(c, &profile)?;
+            ask(c, EditProfile(Edit::Part(norm_channel(&channel)))).await??;
+            Ok(Value::Null)
+        }
+        "profiles.channels.move" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                profile: String,
+                channel: String,
+                to: usize,
+            }
+            let A { profile, channel, to } = args(name, a)?;
+            check_active(c, &profile)?;
+            ask(c, EditProfile(Edit::Move(norm_channel(&channel), to))).await??;
+            Ok(Value::Null)
+        }
+        "pins.set_own" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                text: Option<String>,
+                #[serde(default)]
+                message_id: Option<String>,
+            }
+            let A { channel, text, message_id } = args(name, a)?;
+            core_result(ask(c, SetOwnPin { channel: norm_channel(&channel), text, message_id }).await?)
+        }
+        "accounts.list" => to_json(ask(c, ListAccounts).await?),
+        "accounts.add_login_string" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                text: String,
+            }
+            let A { text } = args(name, a)?;
+            core_result(ask(c, AddLoginString(text)).await?)
+        }
+        "accounts.import_leafyrino" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                #[serde(default)]
+                path: Option<String>,
+            }
+            let A { path } = args(name, a)?;
+            core_result(ask(c, ImportLeafyrino(path.map(Into::into))).await?)
+        }
+        "accounts.remove" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                user_id: String,
+            }
+            let A { user_id } = args(name, a)?;
+            to_json(ask(c, RemoveAccount(user_id)).await?)
+        }
+        "channels.info" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channels: Vec<String>,
+            }
+            let A { channels } = args(name, a)?;
+            Ok(Value::Array(channels.iter().map(|ch| channel_info(&norm_channel(ch))).collect()))
+        }
+        // ---- заглушки ----
+        "pins.get" | "notify.mark_seen" | "channels.mark_read" => Ok(Value::Null),
+        "emotes.list" | "notify.pending" | "notify.rules" | "channels.search" => Ok(json!([])),
+        "channels.update" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+            }
+            let A { channel } = args(name, a)?;
+            Ok(channel_info(&norm_channel(&channel)))
+        }
+        n if NOT_YET.contains(&n) => Err(format!("{n}: в ядре пока нет (нужен модуль twitch-api)")),
+        n => Err(format!("нет запроса «{n}»")),
+    }
+}

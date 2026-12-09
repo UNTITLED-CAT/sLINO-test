@@ -12,7 +12,7 @@ pub mod stream;
 /// Токены и строки IRC целиком в журнал не попадают.
 pub use log;
 
-pub use bus::{Ctx, Envelope, Event, Inbox, Request};
+pub use bus::{Caller, Ctx, Envelope, Event, Inbox, Request};
 pub use manifest::{Manifest, StepDecl};
 pub use stream::{StreamHub, StreamSubscriber};
 
