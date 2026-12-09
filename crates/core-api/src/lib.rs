@@ -5,6 +5,7 @@ pub mod manifest;
 pub mod bus;
 pub mod stream;
 pub mod pipeline;
+pub mod emotes;
 
 pub use bus::{Ctx, Envelope, Event, Inbox, Request};
 pub use manifest::{Manifest, StepDecl};

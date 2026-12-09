@@ -6,7 +6,7 @@ use mod_chat_pipeline::links;
 use mod_chat_pipeline::model::*;
 use mod_chat_pipeline::steps::{build_fragments, Snap};
 use mod_chat_pipeline::Processor;
-use mod_emotes_7tv::{Emote, EmoteIndex};
+use core_api::emotes::{Emote, EmoteIndex, EmoteMap, EmoteScope, EmoteSetLoaded};
 use mod_profiles::{HighlightRule, Profile};
 use mod_settings::Settings;
 use mod_twitch_irc::parser::parse;
@@ -104,8 +104,9 @@ fn emote(name: &str, id: &str) -> Arc<Emote> {
 
 fn index() -> EmoteIndex {
     let mut ix = EmoteIndex::default();
-    ix.global.insert("EZ".into(), emote("EZ", "g1"));
-    ix.channels.insert("42".into(), HashMap::from([("EZ".to_string(), emote("EZ", "c1"))]));
+    let set = |scope, m: EmoteMap| EmoteSetLoaded { provider: "7tv", priority: 30, scope, emotes: Arc::new(m), error: None };
+    ix.apply(&set(EmoteScope::Global, HashMap::from([("EZ".to_string(), emote("EZ", "g1"))])));
+    ix.apply(&set(EmoteScope::Room("42".into()), HashMap::from([("EZ".to_string(), emote("EZ", "c1"))])));
     ix
 }
 

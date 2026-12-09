@@ -8,17 +8,20 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use core_runtime::{Builder, Runtime};
+use mod_emotes::ProviderModule;
 
 /// Модули, которые в тестах заменяются (сеть, хранилище токенов).
 pub struct Deps {
     pub accounts: mod_accounts::AccountsModule,
     pub irc: mod_twitch_irc::TwitchIrcModule,
-    pub seventv: mod_emotes_7tv::SevenTvModule,
+    pub seventv: mod_emotes::SevenTv,
+    pub bttv: mod_emotes::Bttv,
+    pub ffz: mod_emotes::Ffz,
 }
 
 impl Default for Deps {
     fn default() -> Self {
-        Self { accounts: mod_accounts::AccountsModule::new(), irc: mod_twitch_irc::TwitchIrcModule::new(), seventv: mod_emotes_7tv::SevenTvModule::new() }
+        Self { accounts: mod_accounts::AccountsModule::new(), irc: mod_twitch_irc::TwitchIrcModule::new(), seventv: Default::default(), bttv: Default::default(), ffz: Default::default() }
     }
 }
 
@@ -34,7 +37,9 @@ pub fn build_with(data_dir: &Path, deps: Deps, bridge: Option<bridge::CliBridge>
         .module(deps.accounts)
         .module(mod_profiles::ProfilesModule)
         .module(deps.irc)
-        .module(deps.seventv)
+        .module(ProviderModule::new(deps.seventv))
+        .module(ProviderModule::new(deps.bttv))
+        .module(ProviderModule::new(deps.ffz))
         .module(mod_chat_pipeline::ChatPipelineModule);
     if let Some(br) = bridge {
         b = b.module(br);

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use mod_accounts::store::MemoryStore;
 use mod_accounts::{AccountsModule, NoValidator};
-use mod_emotes_7tv::SevenTvModule;
+use mod_emotes::{Bttv, Ffz, SevenTv};
 use mod_twitch_irc::TwitchIrcModule;
 use slino_cli::bridge::{CliBridge, Clipboard, Options, Printer};
 use tokio::net::TcpListener;
@@ -100,7 +100,9 @@ async fn cli_end_to_end() {
     let deps = slino_cli::Deps {
         accounts: AccountsModule { validator: Arc::new(NoValidator), store: Some(tokens.clone()) },
         irc: TwitchIrcModule { url },
-        seventv: SevenTvModule { api: "http://127.0.0.1:9".into() },
+        seventv: SevenTv { api: "http://127.0.0.1:9".into() },
+        bttv: Bttv { api: "http://127.0.0.1:9".into() },
+        ffz: Ffz { api: "http://127.0.0.1:9".into() },
     };
     let rt = slino_cli::build_with(&dir, deps, Some(bridge)).unwrap();
 

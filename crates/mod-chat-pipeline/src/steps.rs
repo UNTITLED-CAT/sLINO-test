@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use core_api::pipeline::{Step, StepOutcome};
 use core_api::StepDecl;
-use mod_emotes_7tv::EmoteIndex;
+use core_api::emotes::EmoteIndex;
 use mod_profiles::Profile;
 use mod_settings::Settings;
 use mod_twitch_irc::parser::IrcMessage;

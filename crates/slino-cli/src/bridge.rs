@@ -10,7 +10,7 @@ use core_api::{BoxFuture, Ctx, Envelope, Module, StreamSubscriber};
 use mod_accounts::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
 use mod_chat_pipeline::model::{ChatItem, ChatMessage, MessageKind};
 use mod_chat_pipeline::ChatHistory;
-use mod_emotes_7tv::EmotesLoaded;
+use core_api::emotes::EmoteSetLoaded;
 use mod_profiles::{CreateProfile, DeleteProfile, Edit, EditProfile, ForgetAccount, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
 use mod_settings::{SetSetting, Settings};
 use mod_twitch_irc::conn::{ConnKind, ConnState};
@@ -23,9 +23,9 @@ use crate::render::{self, Style, GREY, RESET};
 core_api::module! {
     static MANIFEST = {
         name: "cli-bridge",
-        depends_on: ["settings", "accounts", "profiles", "twitch-irc", "emotes-7tv", "chat-pipeline"],
+        depends_on: ["settings", "accounts", "profiles", "twitch-irc", "chat-pipeline"],
         emits: [],
-        listens: ["irc.connection", "profiles.switched", "emotes.loaded"],
+        listens: ["irc.connection", "profiles.switched", "emotes.set"],
         serves: [],
         calls: [
             "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
@@ -540,10 +540,12 @@ impl St {
             }
             return;
         }
-        if let Some(e) = env.event::<EmotesLoaded>() {
+        if let Some(e) = env.event::<EmoteSetLoaded>() {
+            let who = e.provider.to_uppercase();
             match &e.error {
-                Some(err) => self.warn(ctx, &format!("7TV ({}): {err}", e.scope)),
-                None => self.note(ctx, &format!("7TV: {} эмоутов ({})", e.count, e.scope)),
+                Some(err) => self.warn(ctx, &format!("{who} ({}): {err}", e.scope)),
+                None if e.scope == core_api::emotes::EmoteScope::Global => self.note(ctx, &format!("{who}: {} глобальных эмоутов", e.emotes.len())),
+                None => {} // наборы каналов не шумят в консоли
             }
         }
     }

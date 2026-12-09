@@ -1,5 +1,5 @@
 [package]
-name = "mod-emotes-7tv"
+name = "mod-emotes"
 version.workspace = true
 edition.workspace = true
 

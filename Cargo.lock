@@ -714,7 +714,6 @@ dependencies = [
  "core-api",
  "core-runtime",
  "mod-accounts",
- "mod-emotes-7tv",
  "mod-profiles",
  "mod-settings",
  "mod-twitch-irc",
@@ -724,7 +723,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "mod-emotes-7tv"
+name = "mod-emotes"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1274,7 +1273,7 @@ dependencies = [
  "futures-util",
  "mod-accounts",
  "mod-chat-pipeline",
- "mod-emotes-7tv",
+ "mod-emotes",
  "mod-profiles",
  "mod-settings",
  "mod-twitch-irc",

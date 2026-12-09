@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use core_api::pipeline::Pipeline;
 use core_api::{BoxFuture, Ctx, Module, Request};
 use mod_accounts::Account;
-use mod_emotes_7tv::EmoteIndex;
+use core_api::emotes::{EmoteIndex, EmoteSetLoaded};
 use mod_profiles::{Profile, ProfileSwitched};
 use mod_settings::Settings;
 use mod_twitch_irc::parser::IrcMessage;
@@ -24,12 +24,12 @@ use steps::{Draft, Snap};
 core_api::module! {
     static MANIFEST = {
         name: "chat-pipeline",
-        depends_on: ["settings", "accounts", "profiles", "emotes-7tv", "twitch-irc"],
+        depends_on: ["settings", "accounts", "profiles", "twitch-irc"],
         emits: [],
-        listens: ["irc.message", "profiles.switched"],
+        listens: ["irc.message", "profiles.switched", "emotes.set"],
         serves: ["chat.history"],
         calls: [],
-        reads: ["settings", "profiles.active", "emotes.7tv", "accounts.list"],
+        reads: ["settings", "profiles.active", "accounts.list"],
         writes: ["metrics.chat-pipeline"],
         streams: ["chat"],
         steps: [steps::IGNORE, steps::AUTHOR, steps::FRAGMENTS, steps::HIGHLIGHTS],
@@ -200,8 +200,8 @@ impl Processor {
     }
 }
 
-/// Снимок состояния для шагов.
-pub fn snapshot(ctx: &Ctx) -> Snap {
+/// Снимок состояния для шагов. Индекс эмоутов собирает сам конвейер из событий `emotes.set`.
+pub fn snapshot(ctx: &Ctx, emotes: &Arc<EmoteIndex>) -> Snap {
     let profile = ctx.read::<Profile>(mod_profiles::STATE_KEY).unwrap_or_default();
     let self_login = profile.account.as_ref().and_then(|id| {
         ctx.read::<Vec<Account>>(mod_accounts::STATE_KEY).and_then(|l| l.iter().find(|a| &a.user_id == id).map(|a| a.login.clone()))
@@ -209,7 +209,7 @@ pub fn snapshot(ctx: &Ctx) -> Snap {
     Snap {
         settings: ctx.read::<Settings>(mod_settings::STATE_KEY).unwrap_or_default(),
         profile,
-        emotes: ctx.read::<EmoteIndex>(mod_emotes_7tv::STATE_KEY),
+        emotes: Some(emotes.clone()),
         self_login,
     }
 }
@@ -225,6 +225,7 @@ impl Module for ChatPipelineModule {
         Box::pin(async move {
             let sink = ctx.streams().open::<ChatItem>(STREAM, MANIFEST.name);
             let mut p = Processor::new();
+            let mut emotes = Arc::new(EmoteIndex::default());
             ctx.write(METRICS_KEY, p.metrics());
             let mut tick = tokio::time::interval(Duration::from_secs(1));
             let mut last_written = 0u64;
@@ -233,8 +234,12 @@ impl Module for ChatPipelineModule {
                 tokio::select! {
                     env = ctx.recv() => {
                         let Some(env) = env else { break };
+                        if let Some(e) = env.event::<EmoteSetLoaded>() {
+                            Arc::make_mut(&mut emotes).apply(e);
+                            continue;
+                        }
                         if let Some(line) = env.event::<IrcLine>() {
-                            let snap = snapshot(&ctx);
+                            let snap = snapshot(&ctx, &emotes);
                             for item in p.handle(line.msg.clone(), &snap) {
                                 sink.push(item);
                             }
