@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "core-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "log",
@@ -606,7 +606,7 @@ dependencies = [
 
 [[package]]
 name = "core-runtime"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1829,7 +1829,7 @@ dependencies = [
 
 [[package]]
 name = "inspector"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "core-api",
  "serde",
@@ -2251,7 +2251,7 @@ dependencies = [
 
 [[package]]
 name = "mod-chat-pipeline"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-api",
@@ -2267,7 +2267,7 @@ dependencies = [
 
 [[package]]
 name = "mod-emotes"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-api",
@@ -2280,7 +2280,7 @@ dependencies = [
 
 [[package]]
 name = "mod-twitch-api"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2296,7 +2296,7 @@ dependencies = [
 
 [[package]]
 name = "mod-twitch-irc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-api",
@@ -2312,7 +2312,7 @@ dependencies = [
 
 [[package]]
 name = "mod-ui-bridge"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-api",
@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "mod-user"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-api",
@@ -3598,7 +3598,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slino-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "core-runtime",
  "mod-ui-bridge",
@@ -3612,7 +3612,7 @@ dependencies = [
 
 [[package]]
 name = "slino-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3634,7 +3634,7 @@ dependencies = [
 
 [[package]]
 name = "slino-dev"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "core-runtime",

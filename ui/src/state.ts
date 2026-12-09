@@ -428,3 +428,17 @@ export function stop() {
   timer = undefined;
   setUi("autoplay", false);
 }
+
+// ---------- клавиши окна ----------
+// Esc закрывает выезжающие панели; Ctrl+P — настройки; Ctrl+R — список каналов; Ctrl+E — эмоуты.
+if (typeof document !== "undefined" && view.kind === "main") {
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
+    if (e.key === "Escape" && ui.overlay !== "none") { setUi("overlay", "none"); return; }
+    if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+    const k = e.code;
+    if (k === "KeyP") { e.preventDefault(); openSettings(); }
+    else if (k === "KeyR") { e.preventDefault(); toggleOverlay("channels"); }
+    else if (k === "KeyE") { e.preventDefault(); toggleOverlay("emotes"); }
+  });
+}

@@ -99,7 +99,7 @@ export function SettingsWindow() {
                 </button>
               )}
             </For>
-            <div class="set-nav-foot muted small">Схема от ядра · v{schema()?.version ?? "…"}</div>
+            <div class="set-nav-foot muted small">sLINO 1.0.0 · схема v{schema()?.version ?? "…"}</div>
           </nav>
           <div class="set-main">
             <Show when={schema()} fallback={<div class="muted pad">Загрузка схемы…</div>}>

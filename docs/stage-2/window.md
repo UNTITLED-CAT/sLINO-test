@@ -13,10 +13,11 @@
 - Настройки, карточка пользователя, тред и чат канала (Shift+клик) открываются отдельными окнами Tauri
   (`ui/src/core/windows.ts`, `index.html?view=…`), у каждого свой минимальный размер. Повторное открытие
   поднимает уже открытое окно.
-- Уведомления: ▷ — упоминание вашего ника, □ — сработал хайлайт. Ядро (ui-bridge) держит последние 500,
-  клик по индикатору ведёт к сообщению. Правил наблюдения (WatchRule) ещё нет.
-- Бейджи Twitch с картинками: модуль emotes грузит их из Helix токеном первого аккаунта (глобальные при
-  старте, канала при входе в канал). Без аккаунта остаются значки-заглушки.
+- Уведомления: ▷ — упоминание вашего ника, □ — хайлайт с флажком «Оповещение», правило уведомлений
+  (`Profile.watch_rules`, считает chat-pipeline) или начало стрима (пункт меню канала). Ядро (ui-bridge)
+  держит последние 500, клик по индикатору ведёт к сообщению.
+- Бейджи, данные стримов, карточка, поиск, модерация — модуль `twitch-api` (Helix, токен аккаунта
+  активного профиля). Без аккаунта остаются значки-заглушки и «нет данных о стриме».
 
 ## Как устроено
 
@@ -37,15 +38,12 @@ ui/ (SolidJS) ──invoke("core_call", {name, args})──▶ slino-app (Tauri)
 
 ## Что работает, а что заглушка
 
-| Есть в ядре | Заглушка (пустой ответ) | Ошибка «пока нет» |
-|---|---|---|
-| chat.history, irc.send, settings.get/set/schema, profiles.list/active/use/create/delete/set/copy/migrate/set_account/set_anonymous, profiles.channels.add/remove/move, pins.set_own, accounts.list/add_login_string/import_leafyrino/remove, channels.info (без данных Helix), badges.list, notify.pending/mark_seen, users.card (только из чата) | pins.get, emotes.list, notify.rules, channels.search/mark_read/update | mod.action, irc.rejoin |
+| Есть в ядре (1.0) | Заглушка |
+|---|---|
+| chat.history, irc.send, irc.rejoin, settings.get/set/schema, profiles.*, pins.set_own, accounts.*, channels.info/update/search, badges.list, emotes.list, notify.pending/mark_seen/rules, users.card, mod.action | pins.get (закреп Twitch не входит в релиз: нет API), channels.mark_read (счётчики живут в окне) |
 
-Потоки: chat, settings.changed, accounts.changed, profiles.changed, irc.connection, notify.event, badges.changed.
-channels.changed и pins.changed принимаются молча (ядро их пока не шлёт).
-
-Для заглушек нужен модуль `twitch-api` (Helix + EventSub): эфир, зрители, поиск каналов, карточка,
-модерация, бейджи с картинками, эмоуты для пикера. Уведомления (□ ▷) — отдельная часть.
+Потоки: chat (в т.ч. `reloaded` после недавних сообщений), settings.changed, accounts.changed, profiles.changed,
+irc.connection, notify.event, badges.changed, channels.changed, emotes.changed. pins.changed зарезервирован.
 
 ## Сборка
 
@@ -58,7 +56,15 @@ cargo build --release --target x86_64-pc-windows-gnu -p slino-app
 `cargo test` без `-p` окно не собирает (`default-members`): Tauri на Linux требует WebKitGTK.
 Первая сборка окна в облаке ~3 мин, повторная ~1 мин. exe ~14 МБ.
 
+## Проверка
+
+Стенд `crates/slino-dev`: настоящее ядро, фейковые Twitch IRC (живой чат), Helix, BTTV и recent-messages, мост по
+WebSocket. `ui/dev/shim.js` подменяет Tauri в браузере, `ui/dev/scenario.cjs` проходит 16 шагов и делает скриншоты,
+`ui/dev/widths.cjs` — скриншоты на 320–1200 px и масштабе 100–150 %, `ui/dev/empty.cjs` и `ui/dev/card.cjs` —
+пустой профиль и карточка.
+
 ## Известные ограничения
 
 - Контекстное меню обрезается краем окна (нужно отдельное окно или нативное меню).
+- Картинки эмоутов и бейджей с CDN в облаке не грузятся (прокси), на ПК — грузятся.
 - Первая живая проверка (15:34): не было места для перетаскивания, окна открывались внутри, не было уведомлений и бейджей — исправлено во второй сборке.
