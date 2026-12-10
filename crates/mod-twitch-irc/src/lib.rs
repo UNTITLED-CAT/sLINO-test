@@ -192,7 +192,7 @@ impl St {
         match ctx.call(GetToken(id.clone())).await {
             Ok(Some(t)) => {
                 let tx = conn::spawn(
-                    ConnConfig { url: self.url.clone(), kind: ConnKind::Write, login: Some((t.account.login.clone(), t.token)), channels: vec![] },
+                    ConnConfig { url: self.url.clone(), kind: ConnKind::Write, login: Some((t.account.login.clone(), t.token)), channels: self.channels.clone() },
                     self.events_tx.clone(),
                 );
                 self.write = Some(Write { tx, login: t.account.login, user_id: t.account.user_id, connected: false });
@@ -207,10 +207,18 @@ impl St {
         let (part, join) = channel_diff(&self.channels, new);
         for c in part {
             let _ = self.read.send(ConnCmd::Part(c.clone()));
+            if let Some(w) = &self.write {
+                let _ = w.tx.send(ConnCmd::Part(c.clone()));
+            }
             self.self_states.remove(&c);
         }
         for c in join {
             self.fetch_history(&c);
+            // соединение записи тоже входит в каналы: Twitch присылает USERSTATE (модератор ли я) сразу,
+            // а не только после первого своего сообщения
+            if let Some(w) = &self.write {
+                let _ = w.tx.send(ConnCmd::Join(c.clone()));
+            }
             let _ = self.read.send(ConnCmd::Join(c));
         }
         self.channels = new.to_vec();

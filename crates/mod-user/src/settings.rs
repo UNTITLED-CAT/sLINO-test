@@ -58,6 +58,12 @@ pub struct Settings {
     pub uploader_link: String,
     /// Шаблон ссылки удаления из ответа (необязательно).
     pub uploader_delete_link: String,
+    /// Звук при упоминании и хайлайте со «Звуком», когда окно не в фокусе.
+    pub alert_sound: bool,
+    /// Мигать кнопкой на панели задач при ▷ и оповещениях.
+    pub alert_flash: bool,
+    /// Уведомление Windows при ▷ (пинг, оповещение), когда окно не в фокусе.
+    pub alert_windows: bool,
 }
 
 impl Default for Settings {
@@ -84,6 +90,9 @@ impl Default for Settings {
             uploader_headers: Default::default(),
             uploader_link: String::new(),
             uploader_delete_link: String::new(),
+            alert_sound: true,
+            alert_flash: true,
+            alert_windows: true,
         }
     }
 }

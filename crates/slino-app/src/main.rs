@@ -31,6 +31,7 @@ fn main() {
         // тред, чат) открываются своим размером по центру экрана: восстановленный размер у них раздувался.
         .plugin(tauri_plugin_window_state::Builder::default().with_filter(|label| label == "main").build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let data = slino_cli::default_data_dir();
             let (ui, handle) = UiBridge::new();

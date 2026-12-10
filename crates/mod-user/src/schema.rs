@@ -4,7 +4,19 @@
 use core_api::schema::{Field, FieldKind as K, Scope, Section, SettingsSchema, SCHEMA_VERSION};
 use core_api::Request;
 
+/// Порядок разделов в окне настроек: вход и профили первыми, консоль последней.
+const ORDER: &[&str] = &[
+    "accounts", "profiles", "chat", "window", "alerts", "input", "commands", "highlights_app", "highlights", "watch_rules", "ignores", "user_colors", "user_notes",
+    "uploader", "console",
+];
+
 pub fn schema() -> SettingsSchema {
+    let mut s = unordered();
+    s.sections.sort_by_key(|x| ORDER.iter().position(|id| *id == x.id).unwrap_or(ORDER.len()));
+    s
+}
+
+fn unordered() -> SettingsSchema {
     let color = || K::Color;
     let condition = || K::custom("condition");
     SettingsSchema {
@@ -37,6 +49,16 @@ pub fn schema() -> SettingsSchema {
                 ],
             ),
             Section::new(
+                "alerts",
+                "Сигналы",
+                Scope::App,
+                vec![
+                    Field::new("alert_sound", "Звук", K::Bool).hint("Упоминание и хайлайты с галочкой «Звук», когда окно не в фокусе или открыт другой канал"),
+                    Field::new("alert_flash", "Мигать кнопкой на панели задач", K::Bool).hint("При ▷ (пинг, упоминание) и оповещениях"),
+                    Field::new("alert_windows", "Уведомления Windows", K::Bool).hint("При ▷, когда окно свёрнуто или не в фокусе"),
+                ],
+            ),
+            Section::new(
                 "input",
                 "Ввод и плейсхолдеры",
                 Scope::App,
@@ -64,7 +86,7 @@ pub fn schema() -> SettingsSchema {
             ),
             Section::new(
                 "highlights_app",
-                "Подсветка: общее",
+                "Подсветка своего ника",
                 Scope::App,
                 vec![
                     Field::new("highlight_self", "Подсвечивать упоминания своего ника", K::Bool),
@@ -219,6 +241,8 @@ mod tests {
         let cols: BTreeSet<String> = columns.iter().map(|c| c.key.clone()).collect();
         assert!(cols.iter().all(|c| c == "condition" || rule_keys.contains(c)), "{cols:?} vs {rule_keys:?}");
         let _ = Profile::default();
+        assert_eq!(s.sections[0].id, "accounts", "вход — первым разделом");
+        assert!(s.sections.iter().all(|x| ORDER.contains(&x.id.as_str())), "раздел без места в ORDER");
     }
 
     #[test]

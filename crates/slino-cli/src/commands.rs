@@ -8,7 +8,10 @@ pub enum Cmd {
     LoginImport(Option<String>),
     UseAccount(String),
     RemoveAccount(String),
+    /// Анонимный режим вкл/выкл (привязка аккаунта сохраняется — как в окне).
     Anon,
+    /// Снять аккаунт с профиля.
+    DropAccount,
     Accounts,
     Join(Vec<String>),
     Part(Option<String>),
@@ -43,14 +46,15 @@ pub enum Cmd {
 pub const HELP: &str = "\
 Чаты:      /join <канал…>  /part [канал]  /c <канал|номер>  /n  /p  /list  /history [n]
 Вход:      /login  /login import [путь к settings.json]  /account <логин>  /account del <логин>
-           /anon  /accounts  /open
+           /account none — снять аккаунт  /anon — анонимный режим вкл/выкл  /accounts  /open
 Профили:   /profile [list]  /profile new <имя>  /profile use <имя>  /profile del <имя>
 Хайлайты:  /hl list  /hl add <фраза> <#цвет> [alert] [sound]  /hl del <номер>
 Игноры:    /ignore list  /ignore user <логин>  /ignore phrase <текст>  /unignore user|phrase <…>
 Цвета:     /color <логин> <#rrggbb|reset>
 Настройки: /set  /set <ключ> <значение>
 Проверка:  /inspect [файл]  — отчёт о связях модулей и времени шагов
-Прочее:    /help  /quit   Текст без «/» уходит в активный чат; «//текст» отправляет «/текст».";
+Прочее:    /help  /quit   Текст без «/» уходит в активный чат; «//текст» отправляет «/текст».
+Команды чата: /me /timeout /ban /unban /uptime и свои команды профиля — как в окне.";
 
 fn is_hex_color(s: &str) -> bool {
     let h = s.trim_start_matches('#');
@@ -65,8 +69,8 @@ pub fn parse(line: &str) -> Cmd {
     if line.starts_with("username=") {
         return Cmd::LoginString(line.trim().to_string());
     }
-    if let Some(rest) = line.strip_prefix("//") {
-        return Cmd::Send(format!("/{rest}"));
+    if line.starts_with("//") {
+        return Cmd::Send(line.to_string()); // модуль input отправит «/текст» как есть
     }
     let Some(cmdline) = line.strip_prefix('/') else {
         return Cmd::Send(line.to_string());
@@ -94,6 +98,7 @@ pub fn parse(line: &str) -> Cmd {
         "account" => match (args.first().copied(), args.get(1)) {
             (Some("del" | "remove" | "rm"), Some(l)) => Cmd::RemoveAccount(l.trim_start_matches('@').to_lowercase()),
             (Some("del" | "remove" | "rm"), None) => Cmd::Error("использование: /account del <логин>".into()),
+            (Some("none" | "-"), None) => Cmd::DropAccount,
             (Some(l), None) => Cmd::UseAccount(l.trim_start_matches('@').to_lowercase()),
             _ => Cmd::Error("использование: /account <логин> или /account del <логин>".into()),
         },
@@ -155,7 +160,8 @@ pub fn parse(line: &str) -> Cmd {
             _ => Cmd::Set(args[0].to_string(), rest_from(1)),
         },
         "inspect" => Cmd::Inspect(args.first().map(|_| rest_from(0))),
-        other => Cmd::Error(format!("нет команды /{other}. /help — список команд")),
+        // остальное (/me, /timeout, /ban, свои команды профиля…) разбирает модуль input ядра
+        _ => Cmd::Send(line.trim().to_string()),
     }
 }
 

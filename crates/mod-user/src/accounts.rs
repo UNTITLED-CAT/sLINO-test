@@ -56,6 +56,9 @@ pub fn default_leafyrino_settings() -> Option<PathBuf> {
 
 /// Аккаунты из `settings.json` Leafyrino: `/accounts/uid<ID>/{username,userID,clientID,oauthToken}`.
 pub fn import_leafyrino(path: &Path) -> Result<Vec<LoginInfo>, String> {
+    // можно указать папку Leafyrino (Chatterino2) или её Settings — файл найдём сами
+    let candidates = [path.to_path_buf(), path.join("settings.json"), path.join("Settings").join("settings.json")];
+    let path = candidates.iter().find(|p| p.is_file()).map(|p| p.as_path()).unwrap_or(path);
     let text = std::fs::read_to_string(path).map_err(|e| format!("не прочитать {}: {e}", path.display()))?;
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("не JSON: {e}"))?;
     let accounts = v.get("accounts").and_then(|a| a.as_object()).ok_or("в файле нет раздела accounts")?;

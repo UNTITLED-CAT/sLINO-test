@@ -165,7 +165,7 @@ impl Module for UserModule {
                         });
                         on!('h, env, ImportLeafyrino, |req, r| {
                             let res = match req.0.or_else(default_leafyrino_settings) {
-                                None => Err("не найден путь к настройкам Leafyrino".to_string()),
+                                None => Err("Leafyrino не найден: укажите путь к его папке или settings.json".to_string()),
                                 Some(p) => match import_leafyrino(&p) {
                                     Err(e) => Err(e),
                                     Ok(infos) => {

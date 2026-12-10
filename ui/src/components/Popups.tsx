@@ -134,6 +134,9 @@ export function UserCard() {
   );
 }
 
+const plural = (n: number, one: string, few: string, many: string) =>
+  `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many}`;
+
 export function ThreadWindow() {
   const list = () => threadOf(ui.thread!);
   const root = () => list()[0];
@@ -145,7 +148,7 @@ export function ThreadWindow() {
     setText("");
   };
   return (
-    <PopupWindow title={`Тред · ${list().length - 1} ответ(а)`} class={ui.userCard ? "thread" : "thread alone"} onClose={() => setUi("thread", null)}>
+    <PopupWindow title={list().length ? `Тред · ${plural(list().length - 1, "ответ", "ответа", "ответов")}` : "Тред: сообщение не найдено (могло уйти из памяти)"} class={ui.userCard ? "thread" : "thread alone"} onClose={() => setUi("thread", null)}>
       <div class="th-list">
         <For each={list()}>
           {(m, i) => (

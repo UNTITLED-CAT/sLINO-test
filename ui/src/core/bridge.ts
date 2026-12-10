@@ -65,6 +65,8 @@ export type Requests = {
   // ввод: свои команды профиля → плейсхолдеры → встроенные команды (/me /timeout /ban /join…) → чат
   "input.submit": { args: { channel: string; text: string; reply_parent_id: string | null }; result: CoreResult<Submitted> };
   "input.commands": { args: {}; result: InputHelp };
+  // последнее состояние соединений чтения/записи (поток irc.connection шлёт изменения)
+  "irc.status": { args: {}; result: Streams["irc.connection"][] };
   // предпросмотр ссылки (страницу открывает ядро, только при включённом link_previews)
   "links.preview": { args: { url: string }; result: CoreResult<LinkPreview> };
   // загрузка файла на сайт из настроек «Загрузчик файлов»

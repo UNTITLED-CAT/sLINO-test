@@ -84,4 +84,16 @@ uploader_link: string,
 /**
  * Шаблон ссылки удаления из ответа (необязательно).
  */
-uploader_delete_link: string, };
+uploader_delete_link: string, 
+/**
+ * Звук при упоминании и хайлайте со «Звуком», когда окно не в фокусе.
+ */
+alert_sound: boolean, 
+/**
+ * Мигать кнопкой на панели задач при ▷ и оповещениях.
+ */
+alert_flash: boolean, 
+/**
+ * Уведомление Windows при ▷ (пинг, оповещение), когда окно не в фокусе.
+ */
+alert_windows: boolean, };

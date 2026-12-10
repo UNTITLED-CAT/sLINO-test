@@ -8,9 +8,10 @@ import type { Account } from "./types/Account";
 import type { Settings } from "./types/Settings";
 import type { ReplyTo } from "./types/ReplyTo";
 import type { ChannelInfo, ChannelPatch, EmoteSet, ModAction, NotifyEvent, PinnedMessage, Signal, WatchRule } from "./types/needed";
-import type { BadgeImage, CoreBridge } from "./core/bridge";
+import type { BadgeImage, CoreBridge, Streams } from "./core/bridge";
 import { demoLive, demoSimulate, mockCore } from "./core/mock";
 import { authors, makeMessage } from "./mock/data";
+import { away, beep, flash, osNotify } from "./core/signals";
 import type { InputHelp } from "./types/InputHelp";
 import type { LinkPreview } from "./types/LinkPreview";
 import { isApp, tauriCore, view } from "./core/tauri";
@@ -53,6 +54,8 @@ export const [ui, setUi] = createStore({
   settings: null as string | null,
   /** чаты, открытые отдельными окнами (в Tauri — отдельные WebviewWindow) */
   popouts: [] as string[],
+  /** список уведомлений (ПКМ по индикатору) */
+  notifyList: false,
   /** демо: живой чат */
   live: false,
 });
@@ -119,6 +122,7 @@ core.on("chat", (item) => {
   // подгрузились недавние сообщения: история канала перестроена целиком
   if (item.type === "reloaded") { core.call("chat.history", { channel: ch, limit: 500 }).then((items) => setFeeds(ch, reconcile(items))); return; }
   setFeeds(produce((f) => { (f[ch] ??= []).push(item); }));
+  if (item.type === "message") soundFor(item as ChatMessage);
   const info = channels.find((c) => c.login === ch);
   if (ch !== ui.channel && item.type === "message" && (item as ChatMessage).kind !== "system" && !info?.muted) {
     setChannels((c) => c.login === ch, produce((c) => { c.unread++; if ((item as ChatMessage).flags.mentions_self) c.mentions++; }));
@@ -146,7 +150,23 @@ core.on("badges.changed", ({ channel }) => {
   if (channel) loadBadges(channel);
   else for (const ch of new Set([...channels.map((c) => c.login), ...profiles.flatMap((p) => p.channels)])) loadBadges(ch);
 });
+/** Звук: хайлайт со «Звуком» или упоминание, если окно не в фокусе или открыт другой канал. */
+function soundFor(m: ChatMessage) {
+  const s = appSettings.v;
+  if (view.kind !== "main" || !s?.alert_sound || m.flags.historic || m.flags.from_self) return;
+  if (!(m.highlight?.sound || m.flags.mentions_self)) return;
+  if (away() || m.channel !== ui.channel) beep();
+}
 core.on("notify.event", (e) => {
+  // мигание и уведомление Windows — только когда окно не смотрит
+  const s = appSettings.v;
+  if (view.kind === "main" && s && away() && !channels.find((c) => c.login === e.channel)?.muted) {
+    if (s.alert_flash && e.signal === "ping") flash();
+    if (s.alert_windows && e.signal === "ping") {
+      const m = e.message_id ? allMessages(e.channel).find((x) => x.id === e.message_id) : undefined;
+      osNotify(`sLINO · ${channelName(e.channel)} · ${e.rule}`, m ? `${m.author.display_name}: ${m.text}` : e.rule);
+    }
+  }
   // уже смотрю этот чат в активном окне — уведомление сразу прочитано, индикатор не зажигаем
   if (e.channel === ui.channel && ui.win === "open" && document.hasFocus()) {
     core.call("notify.mark_seen", { ids: [e.id] });
@@ -179,7 +199,7 @@ export const channelSignal = (login: string): Signal => {
   return own.some((e) => e.signal === "ping") ? "ping" : own.length ? "activity" : "none";
 };
 
-function markSeen(ids: string[]) {
+export function markSeen(ids: string[]) {
   if (!ids.length) return;
   setEvents((e) => ids.includes(e.id), "seen", true);
   core.call("notify.mark_seen", { ids });
@@ -188,7 +208,11 @@ function markSeen(ids: string[]) {
 /** Клик по индикатору: в чат и к моменту уведомления. Сначала пинги, внутри — по порядку. */
 export function jumpToNext() {
   const list = pending();
-  const next = list.find((e) => e.signal === "ping") ?? list[0];
+  jumpTo(list.find((e) => e.signal === "ping") ?? list[0]);
+}
+/** Прочитать все уведомления текущего профиля разом (список по ПКМ на индикаторе). */
+export const markAllSeen = () => markSeen(pending().map((e) => e.id));
+export function jumpTo(next: NotifyEvent | undefined) {
   if (!next) return;
   markSeen([next.id]);
   openChannel(next.channel, false);
@@ -226,6 +250,18 @@ export async function setProfileAccount(profile: string, account: string | null)
   const login = accounts.find((a) => a.user_id === account)?.login;
   toast(account ? `Профиль «${profile}»: аккаунт @${login}` : `Профиль «${profile}»: без аккаунта, только чтение`);
 }
+/** Первый запуск: аккаунты из Leafyrino (settings.json читается только локально) и сразу привязать первый к профилю. */
+export async function importFromLeafyrino() {
+  try {
+    const r = await core.call("accounts.import_leafyrino", { path: null });
+    if ("Err" in r) { toast(r.Err, { label: "Указать путь", run: () => openSettings("accounts") }); return; }
+    setAccounts(await core.call("accounts.list", {}));
+    const first = r.Ok[0];
+    if (!first) { toast("В Leafyrino нет аккаунтов"); return; }
+    if (!currentProfile().account) await setProfileAccount(currentProfile().name, first.user_id);
+  } catch (e) { toast("Не вышло: " + String(e)); }
+}
+
 /** Анонимный режим (Profile.anonymous): включается и выключается одной кнопкой в ⋮, привязка аккаунта не теряется. */
 export const isAnon = () => !currentProfile().account || !!currentProfile().anonymous;
 /** Аккаунт, от имени которого сейчас идёт чат (null — только чтение). */
@@ -386,6 +422,19 @@ export function localLine(channel: string, text: string) {
   setFeeds(produce((f) => { (f[channel] ??= []).push({ type: "message", ...m }); }));
 }
 
+// ---------- связь с Twitch (Д3) ----------
+type Conn = Streams["irc.connection"];
+export const [conn, setConn] = createStore<{ read: Conn | null; write: Conn | null }>({ read: null, write: null });
+core.on("irc.connection", (c) => setConn(c.kind, c));
+core.call("irc.status", {}).then((l) => l.forEach((c) => setConn(c.kind, c))).catch(() => {});
+/** Что сказать о связи: null — всё хорошо. */
+export const connProblem = (): { text: string; login: boolean } | null => {
+  if (conn.read && conn.read.state !== "connected") return { text: conn.read.state === "reconnecting" ? "Нет связи с чатом, переподключаюсь…" : "Чат отключён", login: false };
+  if (effectiveAccount() && conn.write?.state === "offline" && conn.write.detail) return { text: conn.write.detail + ": войдите заново", login: true };
+  if (effectiveAccount() && conn.write?.state === "reconnecting") return { text: "Отправка: переподключаюсь…", login: false };
+  return null;
+};
+
 // ---------- команды для подсказки «/» ----------
 export const [inputHelp, setInputHelp] = createStore<InputHelp>({ commands: [], placeholders: [] });
 export const loadInputHelp = () => core.call("input.commands", {}).then((h) => setInputHelp(reconcile(h))).catch(() => {});
@@ -531,10 +580,18 @@ if (typeof document !== "undefined") {
 
 // ---------- клавиши окна ----------
 // Esc закрывает выезжающие панели; Ctrl+P — настройки; Ctrl+R — список каналов; Ctrl+E — эмоуты.
-if (typeof document !== "undefined" && view.kind === "main") {
+if (typeof document !== "undefined" && (view.kind === "main" || view.kind === "chat")) {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && ui.overlay !== "none") { setUi("overlay", "none"); return; }
+    // Esc по очереди: список уведомлений, панели, загрузка, ответ, развёрнутая полоса (Д7: ответ закрывается и без фокуса в поле)
+    if (e.key === "Escape") {
+      if (ui.notifyList) setUi("notifyList", false);
+      else if (ui.overlay !== "none") setUi("overlay", "none");
+      else if (upload.file && !upload.busy) setUpload({ file: null, busy: false });
+      else if (ui.reply) setUi("reply", null);
+      else if (ui.pinExpanded) setUi("pinExpanded", false);
+      return;
+    }
     if (!e.ctrlKey || e.altKey || e.shiftKey) return;
     const k = e.code;
     if (k === "KeyP") { e.preventDefault(); openSettings(); }

@@ -64,7 +64,7 @@ export function ContextMenu() {
       { label: "Карточка пользователя", run: () => { setUi("userCard", msg.author.login); close(); } },
       { label: "Закрепить у себя", run: () => { setOwnPin(msg.channel, `${msg.author.display_name}: ${msg.text}`, msg.id); toast("Свой закреп обновлён"); close(); } },
       "sep",
-      { label: "Копировать текст", key: "Ctrl+C", run: () => copy(msg.text, "текст") },
+      { label: "Копировать текст", run: () => copy(msg.text, "текст") },
       { label: "Копировать с ником и временем", run: () => copy(`${new Date(msg.timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} ${msg.author.display_name}: ${msg.text}`, "сообщение") },
       ...(link && link.type === "link" ? [
         { label: "Открыть ссылку", run: () => { openUrl(link.url); close(); } },

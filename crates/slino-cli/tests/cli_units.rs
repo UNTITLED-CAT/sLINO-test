@@ -5,7 +5,7 @@ use slino_cli::render::{normalize_for_dark, render, Style};
 #[test]
 fn command_parsing() {
     assert_eq!(parse("hello"), Cmd::Send("hello".into()));
-    assert_eq!(parse("//me hi"), Cmd::Send("/me hi".into()));
+    assert_eq!(parse("//me hi"), Cmd::Send("//me hi".into()));
     assert_eq!(parse("/join a B"), Cmd::Join(vec!["a".into(), "B".into()]));
     assert_eq!(parse("/hl add rust lang #FF8800 alert"), Cmd::HlAdd { pattern: "rust lang".into(), color: "#ff8800".into(), alert: true, sound: false });
     assert!(matches!(parse("/hl add #ff0000"), Cmd::Error(_)));
@@ -13,7 +13,8 @@ fn command_parsing() {
     assert_eq!(parse("/set timestamps false"), Cmd::Set("timestamps".into(), "false".into()));
     assert_eq!(parse("username=a;user_id=1;client_id=c;oauth_token=t"), Cmd::LoginString("username=a;user_id=1;client_id=c;oauth_token=t".into()));
     assert_eq!(parse("/login import C:\\Users\\x y\\settings.json"), Cmd::LoginImport(Some("C:\\Users\\x y\\settings.json".into())));
-    assert!(matches!(parse("/wat"), Cmd::Error(_)));
+    assert_eq!(parse("/wat x"), Cmd::Send("/wat x".into()), "незнакомое уходит в модуль input (свои и встроенные команды)");
+    assert_eq!(parse("/account none"), Cmd::DropAccount);
     assert_eq!(parse("/account del @Bobr"), Cmd::RemoveAccount("bobr".into()));
     assert_eq!(parse("/account Bobr"), Cmd::UseAccount("bobr".into()));
     assert!(matches!(parse("/account del"), Cmd::Error(_)));

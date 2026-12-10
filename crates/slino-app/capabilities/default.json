@@ -7,6 +7,8 @@
     "core:default",
     "window-state:default",
     "opener:default",
+    "notification:default",
+    "core:window:allow-request-user-attention",
     "core:webview:allow-create-webview-window",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",

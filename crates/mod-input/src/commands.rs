@@ -75,6 +75,10 @@ pub fn parse(input: &str, vars: &Vars, custom: &[CustomCommand]) -> Result<Actio
     if !text.starts_with('/') {
         return Ok(Action::Say(text.to_string()));
     }
+    // «//текст» — отправить текст, начинающийся с «/», как есть
+    if let Some(rest) = text.strip_prefix("//") {
+        return Ok(Action::Say(format!("/{rest}")));
+    }
     let parts: Vec<&str> = text.split_whitespace().collect();
     let cmd = parts[0].to_lowercase();
     let rest = text[parts[0].len()..].trim();
@@ -136,6 +140,7 @@ mod tests {
         assert_eq!(parse("/timeout troll", &v(), &[]), Ok(Action::Timeout { login: "troll".into(), seconds: 600 }));
         assert_eq!(parse("/ban", &v(), &[]), Err("нужен ник".into()));
         assert_eq!(parse("/part", &v(), &[]), Ok(Action::Part("alpha".into())));
+        assert_eq!(parse("//shrug", &v(), &[]), Ok(Action::Say("/shrug".into())));
         assert!(parse("/что", &v(), &[]).unwrap_err().contains("неизвестная"));
         assert!(matches!(parse("/help", &v(), &[]), Ok(Action::Note(s)) if s.contains("/timeout")));
     }

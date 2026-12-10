@@ -30,7 +30,7 @@ core_api::module! {
         calls: [
             "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
             "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
-            "irc.send", "chat.history", "input.submit"
+            "irc.send", "chat.history", "input.submit", "profiles.set_anonymous"
         ],
         reads: ["settings", "profiles.active", "accounts.list"],
         writes: [],
@@ -321,6 +321,18 @@ impl St {
                 Err(e) => self.warn(ctx, &e.to_string()),
             },
             Cmd::Anon => {
+                // как в окне: анонимный режим не снимает привязку аккаунта
+                if profile.account.is_none() {
+                    return self.warn(ctx, "у профиля нет аккаунта: чат и так только для чтения. /login — войти");
+                }
+                let on = !profile.anonymous;
+                match ctx.call(mod_user::SetAnonymous { profile: profile.name.clone(), on }).await {
+                    Ok(Ok(())) => self.note(ctx, if on { "Анонимный режим: только чтение, аккаунт остаётся привязан. /anon — выключить" } else { "Анонимный режим выключен" }),
+                    Ok(Err(e)) => self.warn(ctx, &e),
+                    Err(e) => self.warn(ctx, &e.to_string()),
+                }
+            }
+            Cmd::DropAccount => {
                 self.edit(ctx, Edit::SetAccount(None), "Аккаунт снят: профиль читает чат анонимно. Каналы и настройки профиля сохранены.").await;
             }
             Cmd::Accounts => {

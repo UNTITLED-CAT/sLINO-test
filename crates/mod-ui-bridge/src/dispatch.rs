@@ -57,6 +57,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "input.commands",
     "links.preview",
     "files.upload",
+    "irc.status",
 ];
 
 /// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
@@ -447,6 +448,7 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             let A { channel, text, reply_parent_id } = args(name, a)?;
             core_result(ask(c, mod_input::Submit { channel: norm_channel(&channel), text, reply_to: reply_parent_id }).await?)
         }
+        "irc.status" => Ok(Value::Array(sh.conn.lock().unwrap().values().cloned().collect())),
         "input.commands" => to_json(ask(c, mod_input::ListCommands).await?),
         "links.preview" => {
             #[derive(serde::Deserialize)]

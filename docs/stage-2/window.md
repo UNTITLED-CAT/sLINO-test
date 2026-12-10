@@ -68,3 +68,18 @@ WebSocket. `ui/dev/shim.js` подменяет Tauri в браузере, `ui/de
 - Контекстное меню обрезается краем окна (нужно отдельное окно или нативное меню).
 - Картинки эмоутов и бейджей с CDN в облаке не грузятся (прокси), на ПК — грузятся.
 - Первая живая проверка (15:34): не было места для перетаскивания, окна открывались внутри, не было уведомлений и бейджей — исправлено во второй сборке.
+
+## 1.1 (2026-12-10)
+
+| Что | Где |
+|---|---|
+| Запуск без гонки: модуль ждёт ключи из `reads` (≤5 с) | core-runtime `wait_reads`, тест `reader_waits_for_owned_state_at_start` |
+| Размер окон: window-state только для `main`, отдельные окна ≤90 % экрана, по центру | slino-app main.rs, ui/src/core/windows.ts |
+| Модуль `input`: `input.submit`, `input.commands`, `input.preview`, `input.upload` | crates/mod-input (13 юнит + 3 интеграционных теста) |
+| Запросы окна: `input.submit`, `input.commands`, `links.preview`, `files.upload` (base64), `irc.status` | mod-ui-bridge/dispatch.rs, ui/src/core/bridge.ts |
+| Масштаб: `Settings.ui_scale`, `setZoom` WebView (право `core:webview:allow-set-webview-zoom`) | ui/src/core/tauri.ts `applyScale` |
+| Сигналы: звук (WebAudio), `requestUserAttention`, плагин `notification` | ui/src/core/signals.ts |
+| Перетаскивание файлов: `dragDropEnabled: false`, иначе WebView2 не отдаёт drop странице | tauri.conf.json, windows.ts |
+| Соединение записи входит в каналы — USERSTATE (модератор) приходит сразу | mod-twitch-irc `sync_channels` |
+
+Проверка на стенде: `scenario.cjs` 16/16, `features.cjs` 16/16, `audit-fixes.cjs` 16/16 + первый запуск 2/2. На Windows не проверено: масштаб WebView, звук, мигание, уведомления Windows, перетаскивание файла из проводника, размер окон при масштабе Windows.

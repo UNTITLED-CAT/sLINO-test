@@ -113,7 +113,7 @@ const results = [];
   });
   await step("пикер эмоутов не пустой", async () => {
     await p.keyboard.press("Escape");
-    await p.click(".send");
+    await p.click(".emote-btn");
     await p.waitForTimeout(500);
     const k = await ev(() => document.querySelectorAll(".emote-cell").length);
     assert(k > 0, "пусто"); return k;

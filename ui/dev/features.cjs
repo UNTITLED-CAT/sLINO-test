@@ -17,6 +17,7 @@ const ok = (c, what) => { console.log((c ? "OK   " : "FAIL ") + what); if (!c) f
   await p.waitForTimeout(4000);
   const feed = async () => (await p.innerText(".feed")).replace(/\s+/g, " ");
   const send = async (t) => { await p.fill(".input textarea", t); await p.keyboard.press("Enter"); await p.waitForTimeout(700); };
+  const until = async (fn, ms = 4000) => { for (let t = 0; t < ms; t += 200) { if (await fn()) return true; await p.waitForTimeout(200); } return false; };
   const toast = async () => (await p.innerText(".toast").catch(() => "")).replace(/\s+/g, " ");
 
   // 1. подсказка «/» из ядра: своя /hi и встроенные
@@ -29,8 +30,7 @@ const ok = (c, what) => { console.log((c ? "OK   " : "FAIL ") + what); if (!c) f
   ok(/привет, Боб! это bobr в \w+/.test(await feed()), "своя команда /hi Боб раскрылась: {1} {me} {channel}");
   // 3. плейсхолдер в обычном сообщении
   await send("сейчас {date}, канал {channel}, {{не трогать}}");
-  await p.waitForTimeout(800); const f3 = await feed(); if (!f3.includes("не трогать")) console.log("DBG feed:", f3.slice(-300));
-  ok(/сейчас \d\d\.\d\d\.\d{4}, канал \w+, \{не трогать\}/.test(f3), "плейсхолдеры в обычном сообщении");
+  ok(await until(async () => /сейчас \d\d\.\d\d\.\d{4}, канал \w+, \{не трогать\}/.test(await feed())), "плейсхолдеры в обычном сообщении");
   // 4. /help — строка только для себя
   await send("/help");
   ok((await feed()).includes("/timeout ник [время]"), "/help показал список в ленте");
@@ -44,9 +44,10 @@ const ok = (c, what) => { console.log((c ? "OK   " : "FAIL ") + what); if (!c) f
   // 7. предпросмотр ссылки
   if (page) {
     await send("смотри " + page);
-    await p.waitForTimeout(500);
+    await until(async () => (await p.locator(`.feed a.link[href*="/page"]`).count()) > 0);
     const link = p.locator(`.feed a.link[href*="/page"]`).last();
-    await link.hover(); await p.waitForTimeout(1500);
+    await link.hover();
+    await until(async () => (await p.innerText(".link-preview").catch(() => "")).includes("стенда"));
     const lp = (await p.innerText(".link-preview").catch(() => "")).replace(/\s+/g, " ");
     ok(lp.includes("Страница стенда sLINO") && lp.includes("предпросмотр"), "предпросмотр ссылки: " + lp.slice(0, 80));
     ok(await p.locator(".link-preview img").count() === 1, "в предпросмотре есть картинка");

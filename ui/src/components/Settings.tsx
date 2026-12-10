@@ -2,7 +2,7 @@
 // Новое поле в ядре появляется здесь без правки интерфейса. Значения: settings.get (общие) и активный профиль;
 // запись: settings.set / profiles.set { key, value: JSON }. Ошибку проверки ядро возвращает текстом, она показывается у поля.
 // В Tauri это отдельное окно.
-import { createMemo, createResource, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import { reconcile } from "solid-js/store";
 import {
@@ -99,7 +99,7 @@ export function SettingsWindow() {
                 </button>
               )}
             </For>
-            <div class="set-nav-foot muted small">sLINO 1.0.0 · схема v{schema()?.version ?? "…"}</div>
+            <div class="set-nav-foot muted small">sLINO 1.1.0 · схема v{schema()?.version ?? "…"}</div>
           </nav>
           <div class="set-main">
             <Show when={schema()} fallback={<div class="muted pad">Загрузка схемы…</div>}>
@@ -282,8 +282,13 @@ function ListControl(p: { kind: Extract<FieldKind, { type: "list" }>; value: Jso
 }
 
 /** Короткая подпись сложной ячейки таблицы: условие текстом, список через запятую. */
-function summary(k: FieldKind, v: Json): string {
+function summary(k: FieldKind, v: Json, key = ""): string {
   if (v === undefined || v === null) return "нет";
+  // В7: пустой список каналов у правила уведомлений значит «все отмеченные»
+  if (key === "channels" && Array.isArray(v) && !v.length) {
+    const n = Object.values(currentProfile().channel_meta).filter((m) => m?.watched).length;
+    return `все отмеченные (${n})`;
+  }
   if (k.type === "custom" && k.component === "condition") return conditionText(v as Condition);
   if (Array.isArray(v)) return v.length ? v.join(", ") : "пусто";
   return "задано";
@@ -339,7 +344,7 @@ function TableControl(p: { kind: Extract<FieldKind, { type: "table" }>; value: R
                       <td colSpan={inline().length + 1}>
                         <button class="sub-toggle" onClick={() => setOpen(open() === `${i()}:${c.key}` ? null : `${i()}:${c.key}`)} title={c.hint ?? ""}>
                           <span class="chev-s" classList={{ open: open() === `${i()}:${c.key}` }}>›</span> {c.label}:{" "}
-                          <span class="muted">{summary(c.kind, row[c.key])}</span>
+                          <span class="muted">{summary(c.kind, row[c.key], c.key)}</span>
                         </button>
                         <Show when={open() === `${i()}:${c.key}`}>
                           <div class="sub-body">
@@ -424,7 +429,7 @@ function CondNode(p: { node: Condition; onChange: (c: Condition | null) => void;
 
   const Head = (h: { children: JSX.Element }) => (
     <div class="cond-head">
-      <button class="cond-not" classList={{ on: negated() }} title="Отрицание: НЕ" onClick={toggleNot}>НЕ</button>
+      <button class="cond-not" classList={{ on: negated() }} aria-pressed={negated()} title={negated() ? "Условие отрицается. Клик — убрать НЕ" : "Клик — отрицать условие (НЕ)"} onClick={toggleNot}>{negated() ? "НЕ" : "—"}</button>
       {h.children}
       <button class="cond-x" title={p.root ? "Убрать условие" : "Убрать"} onClick={() => p.onChange(null)}>×</button>
     </div>
@@ -553,6 +558,9 @@ function AccountsEditor() {
   const [text, setText] = createSignal("");
   const [error, setError] = createSignal("");
   const [confirm, setConfirm] = createSignal<string | null>(null);
+  // Д8: Leafyrino не нашёлся сам — путь к его папке или settings.json вручную
+  const [lfPath, setLfPath] = createSignal("");
+  const [askPath, setAskPath] = createSignal(false);
   const usedBy = (id: string) => profiles.filter((p) => p.account === id).map((p) => p.name);
 
   const login = async () => {
@@ -563,8 +571,9 @@ function AccountsEditor() {
     toast("Вход выполнен: @" + r.Ok.login);
   };
   const importLeafyrino = async () => {
-    const r = await core.call("accounts.import_leafyrino", { path: null });
-    if ("Err" in r) { setError(r.Err); return; }
+    const r = await core.call("accounts.import_leafyrino", { path: lfPath().trim() || null });
+    if ("Err" in r) { setError(r.Err); setAskPath(true); return; }
+    setError("");
     setAccounts(await core.call("accounts.list", {}));
     toast(r.Ok.length ? "Импортировано: " + r.Ok.map((a) => "@" + a.login).join(", ") : "Новых аккаунтов в Leafyrino нет");
   };
@@ -605,15 +614,21 @@ function AccountsEditor() {
         <Show when={error()}><div class="set-error">{error()}</div></Show>
         <div class="set-add">
           <button class="pill" onClick={importLeafyrino}>Импорт из Leafyrino</button>
-          <small class="muted">берёт аккаунты из settings.json Leafyrino</small>
+          <small class="muted">берёт аккаунты из settings.json Leafyrino (файл читается только на этом компьютере)</small>
         </div>
+        <Show when={askPath()}>
+          <div class="set-add">
+            <input class="set-text mono" placeholder="C:\Users\…\AppData\Roaming\Chatterino2\Settings\settings.json" value={lfPath()} onInput={(e) => setLfPath(e.currentTarget.value)} onKeyDown={(e) => e.key === "Enter" && importLeafyrino()} />
+            <button class="pill" disabled={!lfPath().trim()} onClick={importLeafyrino}>Импорт отсюда</button>
+          </div>
+        </Show>
       </div>
     </div>
   );
 }
 
 // ---------- профили ----------
-const PARTS: [MigratePart, string][] = [["channels", "Каналы"], ["highlights", "Хайлайты"], ["ignores", "Игнор (люди и фразы)"], ["user_colors", "Свои цвета ников"], ["pins", "Свои закрепы"]];
+const PARTS: [MigratePart, string][] = [["channels", "Каналы"], ["highlights", "Хайлайты"], ["ignores", "Игнор (люди и фразы)"], ["user_colors", "Свои цвета ников"], ["pins", "Свои закрепы"], ["commands", "Свои команды"]];
 
 function ProfilesEditor() {
   const [name, setName] = createSignal("");
@@ -621,6 +636,11 @@ function ProfilesEditor() {
   const [confirm, setConfirm] = createSignal<string | null>(null);
   const [from, setFrom] = createSignal(profiles[0]?.name ?? "");
   const [to, setTo] = createSignal(profiles[1]?.name ?? "");
+  // профили приходят позже, чем рисуется окно: «откуда» и «куда» не должны совпадать (В8)
+  createEffect(() => {
+    if (!profiles.some((p) => p.name === from())) setFrom(profiles[0]?.name ?? "");
+    if (to() === from() || !profiles.some((p) => p.name === to())) setTo(profiles.find((p) => p.name !== from())?.name ?? "");
+  });
   const [parts, setParts] = createSignal<MigratePart[]>(["highlights", "ignores", "user_colors"]);
   const [mode, setMode] = createSignal<"merge" | "replace">("merge");
   const [error, setError] = createSignal("");
@@ -688,7 +708,7 @@ function ProfilesEditor() {
         <div class="set-add">
           <select class="set-select" value={from()} onChange={(e) => setFrom(e.currentTarget.value)}><For each={profiles}>{(p) => <option value={p.name}>{p.name}</option>}</For></select>
           <span class="muted">→</span>
-          <select class="set-select" value={to()} onChange={(e) => setTo(e.currentTarget.value)}><For each={profiles}>{(p) => <option value={p.name}>{p.name}</option>}</For></select>
+          <select class="set-select" value={to()} onChange={(e) => setTo(e.currentTarget.value)}><For each={profiles.filter((p) => p.name !== from())}>{(p) => <option value={p.name}>{p.name}</option>}</For></select>
         </div>
         <div class="chips">
           <For each={PARTS}>
@@ -704,7 +724,7 @@ function ProfilesEditor() {
             <button classList={{ on: mode() === "merge" }} onClick={() => setMode("merge")}>Добавить к имеющимся</button>
             <button classList={{ on: mode() === "replace" }} onClick={() => setMode("replace")}>Заменить</button>
           </span>
-          <button class="pill accent" disabled={from() === to()} onClick={doMigrate}>Перенести</button>
+          <button class="pill accent" disabled={!to() || from() === to()} onClick={doMigrate}>Перенести</button>
         </div>
       </div>
       <Show when={error()}><div class="set-error">{error()}</div></Show>

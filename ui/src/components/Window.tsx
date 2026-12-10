@@ -2,11 +2,11 @@ import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "s
 import { isApp, openUrl, windowAction } from "../core/tauri";
 import type { ChatItem } from "../types/ChatItem";
 import type { ChatMessage } from "../types/ChatMessage";
-import type { ChannelInfo, ChannelSearchHit } from "../types/needed";
+import type { ChannelInfo, ChannelSearchHit, NotifyEvent } from "../types/needed";
 import {
   addChannel, channelName, channels, channelSignal, core, currentChannel, currentProfile, emoteSets, feeds, moveChannel, parseLogin, pins, profiles,
-  removeChannel, updateChannel, openSettings, clearFeed, rejoin, appSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
-  upload, setUpload, offerUpload, confirmUpload, uploaderHost, pickFile,
+  removeChannel, updateChannel, openSettings, clearFeed, rejoin, appSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, jumpTo, markAllSeen, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
+  upload, setUpload, offerUpload, confirmUpload, uploaderHost, pickFile, importFromLeafyrino, connProblem,
 } from "../state";
 
 const fileSize = (b: number) => (b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + " КБ" : (b / 1024 / 1024).toFixed(1) + " МБ");
@@ -49,12 +49,42 @@ function NotifyButton() {
       class="notify-btn sk-notify"
       classList={{ ping: signal() === "ping", idle: signal() === "none" }}
       style={{ color: info().color, "border-color": info().color }}
-      title={title()}
-      onClick={jumpToNext}
+      title={title() + " · ПКМ: список"}
+      onClick={() => { setUi("notifyList", false); jumpToNext(); }}
+      onContextMenu={(e) => { e.preventDefault(); setUi("notifyList", !ui.notifyList); }}
     >
       <SignalIcon signal={signal()} />
       <Show when={pending().length > 1}><span class="n-count">{pending().length}</span></Show>
     </button>
+  );
+}
+
+/** В2: список уведомлений с «Прочитать все». Открывается правым кликом по индикатору. */
+function NotifyList() {
+  const text = (e: NotifyEvent) => {
+    if (!e.message_id) return "";
+    const m = (feeds[e.channel] ?? []).find((i) => i.type === "message" && (i as ChatMessage).id === e.message_id) as ChatMessage | undefined;
+    return m ? `${m.author.display_name}: ${m.text}` : "";
+  };
+  const time = (at: number) => new Date(at).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  return (
+    <Show when={ui.notifyList}>
+      <div class="notify-list glass-strong" onClick={(e) => e.stopPropagation()}>
+        <div class="nl-head">
+          <b>Уведомления</b>
+          <button class="mini" disabled={!pending().length} onClick={() => { markAllSeen(); setUi("notifyList", false); }}>Прочитать все</button>
+        </div>
+        <For each={[...pending()].reverse()} fallback={<div class="muted small nl-empty">Ничего нового</div>}>
+          {(e) => (
+            <button class="nl-row" onClick={() => { setUi("notifyList", false); jumpTo(e); }}>
+              <span style={{ color: SIGNAL_INFO[e.signal].color }}><SignalIcon signal={e.signal} size={14} /></span>
+              <span class="nl-main"><b>{channelName(e.channel)}</b> · {e.rule}<small>{text(e)}</small></span>
+              <small class="muted">{time(e.at)}</small>
+            </button>
+          )}
+        </For>
+      </div>
+    </Show>
   );
 }
 
@@ -149,7 +179,7 @@ function Pin() {
             </Show>
           </div>
         </div>
-        <div class="pin-full" onClick={(e) => e.stopPropagation()}>
+        <div class="pin-full" inert={!(ui.pinExpanded && !ui.pinHidden)} onClick={(e) => e.stopPropagation()}>
           <div class="pin-full-head" title="Свернуть" onClick={() => setUi("pinExpanded", false)}>
             <Icon name="pin" size={16} />
             <b>{pins[ui.channel] ? "Закреп" : own() ? "Мой закреп" : "Стрим"}</b>
@@ -200,12 +230,11 @@ function Pin() {
           </div>
           <div class="pin-actions">
             <button class="pill accent" onClick={() => openUrl("https://twitch.tv/" + ui.channel)}>Смотреть на Twitch</button>
-            <button class="pill">Клип</button>
           </div>
         </div>
       </div>
       <div class="pin-squares">
-        <button class="square glass sk-white hide-sq" classList={{ gone: ui.pinHidden }} title="Скрыть жёлтую полосу (вернуть: зелёное окно → «Ещё» или ⋮)" onClick={() => setUi({ pinHidden: true, pinExpanded: false })}>
+        <button class="square glass sk-white hide-sq" classList={{ gone: ui.pinHidden }} title="Скрыть жёлтую полосу (вернуть: ⋮ → «Вернуть жёлтую полосу»)" onClick={() => setUi({ pinHidden: true, pinExpanded: false })}>
           <Icon name="eyeOff" size={16} />
         </button>
         <button class="square glass sk-white" classList={{ on: ui.overlay === "more" }} title="Меню канала" onClick={() => toggleOverlay("more")}>
@@ -249,7 +278,7 @@ const moreMenu = (): { title: string; items: MoreItem[] }[] => {
 
 function MorePanel() {
   return (
-    <div class="panel more-panel glass-strong" data-anim="both" classList={{ open: ui.overlay === "more" }}>
+    <div class="panel more-panel glass-strong" data-anim="both" inert={ui.overlay !== "more"} classList={{ open: ui.overlay === "more" }}>
       <button class="menu-row settings" onClick={() => openSettings()}><span>⚙ Настройки</span><kbd>Ctrl+P</kbd></button>
       {/* анонимный режим: вкл/выкл, привязка аккаунта к профилю не меняется; разные аккаунты — через профили */}
       <button class="menu-row anon-row" disabled={!currentProfile().account} onClick={() => toggleAnon()}
@@ -301,8 +330,9 @@ function Feed() {
     setNewCount(0);
   };
 
-  // смена канала: сразу вниз
-  createEffect(on(() => ui.channel, () => queueMicrotask(() => { toBottom(false); measure(); })));
+  let lastPt = { x: -1, y: -1 };
+  // смена канала: сразу вниз, пауза и счётчик сбрасываются
+  createEffect(on(() => ui.channel, () => { setHover(false); lastPt = { x: -1, y: -1 }; queueMicrotask(() => { toBottom(false); measure(); }); }));
   // новые сообщения: вниз, если нет паузы и не идёт переход к уведомлению
   let prevLen = items().length;
   createEffect(on(() => items().length, (len) => {
@@ -404,17 +434,41 @@ function Feed() {
       <div
         class="feed sk-brown"
         ref={el}
-        onMouseEnter={() => setHover(true)}
+        onMouseMove={(e) => {
+          // пауза только от настоящего движения мыши: окно, открытое или переключённое под курсором, не встаёт на паузу.
+          // Chromium шлёт «пустые» mousemove после прокрутки и перестройки — их отсекаем по координатам.
+          if (e.screenX === lastPt.x && e.screenY === lastPt.y) return;
+          const first = lastPt.x < 0;
+          lastPt = { x: e.screenX, y: e.screenY };
+          if (!first) setHover(true);
+        }}
         onMouseLeave={() => { setHover(false); if (atBottom()) toBottom(); }}
-        onScroll={() => { remember(); measure(); }} classList={{ "with-pin": !!pins[ui.channel] && !ui.pinHidden }} onClick={() => setUi("overlay", "none")}>
+        onScroll={() => { remember(); measure(); }} classList={{ "with-pin": !!pins[ui.channel] && !ui.pinHidden }} onClick={() => setUi({ overlay: "none", notifyList: false })}>
         <div class="feed-inner">
           <Show when={!ui.channel}>
-            <div class="feed-empty">
-              <b>В профиле «{currentProfile().name}» нет каналов</b>
-              <span>Добавьте канал: поиск по названию или логин Twitch.</span>
-              <div class="row-gap">
-                <button class="pill accent" onClick={(e) => { e.stopPropagation(); toggleOverlay("channels"); }}>Добавить канал</button>
-                <button class="pill" onClick={(e) => { e.stopPropagation(); openSettings(); }}>⚙ Настройки</button>
+            {/* первый запуск: два шага — войти и добавить канал (К2) */}
+            <div class="feed-empty first-run" onClick={(e) => e.stopPropagation()}>
+              <b>Начнём</b>
+              <div class="step" classList={{ done: !!currentProfile().account }}>
+                <i>{currentProfile().account ? "✓" : "1"}</i>
+                <div>
+                  <b>{currentProfile().account ? `Вход: @${accountLogin(currentProfile().account)}` : "Войдите в Twitch"}</b>
+                  <Show when={!currentProfile().account}>
+                    <span>Без входа чат только читается, а поиск каналов не работает.</span>
+                    <div class="row-gap">
+                      <button class="pill accent" onClick={() => importFromLeafyrino()}>Взять аккаунт из Leafyrino</button>
+                      <button class="pill" onClick={() => openSettings("accounts")}>Войти строкой…</button>
+                    </div>
+                  </Show>
+                </div>
+              </div>
+              <div class="step">
+                <i>2</i>
+                <div>
+                  <b>Добавьте канал</b>
+                  <span>Поиск по названию{currentProfile().account ? "" : " (после входа)"} или логин Twitch.</span>
+                  <div class="row-gap"><button class="pill accent" onClick={() => toggleOverlay("channels")}>Добавить канал</button></div>
+                </div>
               </div>
             </div>
           </Show>
@@ -428,7 +482,14 @@ function Feed() {
             {(it, i) => {
               const m = msg(it);
               if (!m || ignored(m)) return null;
-              return <Message m={m} alt={i() % 2 === 1} focused={ui.focus === m.id} />;
+              // М7: граница между недавними сообщениями (до входа) и живыми
+              const lastHistoric = () => !!m.flags.historic && !msg(items()[i() + 1])?.flags.historic;
+              return (
+                <>
+                  <Message m={m} alt={i() % 2 === 1} focused={ui.focus === m.id} />
+                  <Show when={lastHistoric()}><div class="history-line"><span>до входа</span></div></Show>
+                </>
+              );
             }}
           </For>
         </div>
@@ -461,9 +522,9 @@ function Composer() {
   const [sel, setSel] = createSignal(0);
   let histPos = -1;
 
+  // ➤ отправляет (видна только при тексте), 😊 всегда открывает эмоуты: одна кнопка на два дела путала
   const send = () => {
-    if (ui.draft.trim()) { sendDraft(); setUi("overlay", "none"); histPos = -1; }
-    else toggleOverlay("emotes");
+    if (ui.draft.trim()) { sendDraft(); histPos = -1; }
     input.focus();
   };
   // поле растёт вверх, когда текст не влезает в строку
@@ -523,7 +584,7 @@ function Composer() {
       if (l.length === 1) accept(l[0]);
       return;
     }
-    if (e.key === "Escape" && ui.reply) { setUi("reply", null); return; }
+    if (e.key === "Escape" && ui.reply) { e.preventDefault(); setUi("reply", null); return; }
     // ↑ ↓ в пустом поле (или при листании) — история отправленного
     if ((e.key === "ArrowUp" || e.key === "ArrowDown") && (!ui.draft || histPos >= 0) && sentHistory.length) {
       e.preventDefault();
@@ -551,6 +612,15 @@ function Composer() {
           </For>
           <div class="sug-help">↑↓ или Tab выбрать · Enter вставить · Esc закрыть</div>
         </div>
+      </Show>
+      <Show when={connProblem()}>
+        {(c) => (
+          <div class="reply-bar conn-bar glass">
+            <span class="reply-ico">⚠</span>
+            <span class="reply-txt">{c().text}</span>
+            <Show when={c().login}><button class="mini" onClick={() => openSettings("accounts")}>Аккаунты</button></Show>
+          </div>
+        )}
       </Show>
       <Show when={upload.file}>
         {(f) => (
@@ -586,15 +656,14 @@ function Composer() {
           onPaste={onPaste}
           onBlur={() => setTimeout(() => setSugs([]), 100)}
         />
-        <button
-          class="send sk-green"
-          classList={{ open: ui.overlay === "emotes", hasText: !!ui.draft.trim() }}
-          title={ui.draft.trim() ? "Отправить" : "Эмоуты (пусто — открыть, с текстом — отправить)"}
-          onClick={send}
-        >
-          <span class="ico-send"><Icon name="send" size={18} /></span>
-          <span class="ico-smile"><Icon name="smile" size={18} /></span>
+        <button class="emote-btn sk-green" classList={{ open: ui.overlay === "emotes" }} title="Эмоуты (Ctrl+E)" onClick={() => { toggleOverlay("emotes"); input.focus(); }}>
+          <Icon name="smile" size={20} />
         </button>
+        <Show when={ui.draft.trim()}>
+          <button class="send hasText" title="Отправить (Enter)" onClick={send}>
+            <span class="ico-send"><Icon name="send" size={18} /></span>
+          </button>
+        </Show>
       </div>
     </div>
   );
@@ -711,7 +780,7 @@ function ChannelsPanel() {
   };
 
   return (
-    <div class="panel channels-panel glass-strong sk-red-panel" data-anim="both" classList={{ open: ui.overlay === "channels" }}>
+    <div class="panel channels-panel glass-strong sk-red-panel" data-anim="both" inert={ui.overlay !== "channels"} classList={{ open: ui.overlay === "channels" }}>
       <div class="ch-search">
         <input
           ref={input}
@@ -809,7 +878,7 @@ function ChannelsPanel() {
           {(p, i) => (
             <button
               class="profile-chip"
-              classList={{ active: ui.profile === i(), anon: !p.account || !!p.anonymous }}
+              classList={{ active: ui.profile === i(), anon: !!p.account && !!p.anonymous, noacc: !p.account }}
               onClick={() => { useProfile(i()); setUi("overlay", "channels"); }}
               title={!p.account ? "Без аккаунта: только чтение" : p.anonymous ? `Анонимный режим (аккаунт @${accountLogin(p.account)} сохранён)` : "Аккаунт @" + accountLogin(p.account)}
             >
@@ -823,42 +892,49 @@ function ChannelsPanel() {
   );
 }
 
-/** Зелёное: эмоуты и прочие функции (что именно — ещё решается). Выезжает от зелёной кнопки. */
+/** Зелёное: эмоуты с поиском и недавними. Пикер не закрывается после выбора, можно набрать несколько. */
+const RECENT_KEY = "slino.recentEmotes";
 function EmotesPanel() {
-  const insert = (name: string) => setUi("draft", (d) => (d && !d.endsWith(" ") ? d + " " : d) + name + " ");
+  const [q, setQ] = createSignal("");
+  const [recent, setRecent] = createSignal<string[]>(JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"));
+  const insert = (name: string) => {
+    setUi("draft", (d) => (d && !d.endsWith(" ") ? d + " " : d) + name + " ");
+    const next = [name, ...recent().filter((n) => n !== name)].slice(0, 24);
+    setRecent(next);
+    localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  };
+  const all = () => {
+    const seen = new Map<string, { name: string; url: string; zero_width: boolean }>();
+    for (const s of emoteSets) for (const e of s.emotes) if (!seen.has(e.name)) seen.set(e.name, e);
+    return seen;
+  };
+  const sets = () => {
+    const needle = q().trim().toLowerCase();
+    const rec = recent().map((n) => all().get(n)).filter((e): e is NonNullable<typeof e> => !!e);
+    const base = [...(rec.length ? [{ title: "Недавние", emotes: rec }] : []), ...emoteSets.filter((s) => s.provider !== "recent")];
+    if (!needle) return base;
+    const found = [...all().values()].filter((e) => e.name.toLowerCase().includes(needle))
+      .sort((a, b) => Number(b.name.toLowerCase().startsWith(needle)) - Number(a.name.toLowerCase().startsWith(needle)));
+    return [{ title: found.length ? `Найдено: ${found.length}` : "Ничего не найдено", emotes: found }];
+  };
+  const cell = (e: { name: string; url: string; zero_width: boolean }) => (
+    <button class="emote-cell" title={e.name + (e.zero_width ? " (zero-width)" : "")} onClick={() => insert(e.name)}>
+      <img src={e.url} alt={e.name} />
+    </button>
+  );
   return (
-    <div class="panel emotes-panel glass-strong sk-green-panel" data-anim="fade" classList={{ open: ui.overlay === "emotes" }}>
-      <div class="tabs">
-        <button classList={{ on: ui.greenTab === "emotes" }} onClick={() => setUi("greenTab", "emotes")}>Эмоуты</button>
-        <button classList={{ on: ui.greenTab === "more" }} onClick={() => setUi("greenTab", "more")}>Ещё</button>
-      </div>
+    <div class="panel emotes-panel glass-strong sk-green-panel" data-anim="fade" inert={ui.overlay !== "emotes"} classList={{ open: ui.overlay === "emotes" }}>
+      <input class="emote-search" placeholder="Поиск эмоута" value={q()} onInput={(e) => setQ(e.currentTarget.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { const first = sets()[0]?.emotes[0]; if (first && q()) { insert(first.name); setQ(""); } } }} />
       <div class="tab-body">
-        <Show when={ui.greenTab === "emotes"}>
-          <For each={emoteSets}>
+        <Show when={emoteSets.length} fallback={<div class="muted small">Эмоуты канала ещё загружаются (7TV, BTTV, FFZ)</div>}>
+          <For each={sets()}>
             {(s) => (
               <section>
                 <div class="panel-title">{s.title}</div>
-                <div class="emote-grid">
-                  <For each={s.emotes}>
-                    {(e) => (
-                      <button class="emote-cell" title={e.name + (e.zero_width ? " (zero-width)" : "")} onClick={() => insert(e.name)}>
-                        <img src={e.url} alt={e.name} />
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <div class="emote-grid"><For each={s.emotes}>{(e) => cell(e)}</For></div>
               </section>
             )}
-          </For>
-        </Show>
-        <Show when={ui.greenTab === "more"}>
-          <div class="panel-title">Скрытое</div>
-          <button class="menu-row" disabled={!ui.pinHidden} onClick={() => setUi({ pinHidden: false, overlay: "none" })}>
-            <span>{ui.pinHidden ? "Вернуть жёлтую полосу" : "Жёлтая полоса не скрыта"}</span>
-          </button>
-          <div class="panel-title">Места под доп. функции</div>
-          <For each={["Команды и шаблоны", "Вложения / ссылки", "Ответ на сообщение", "Шёпот (whisper)"]}>
-            {(t) => <div class="menu-row placeholder"><span>{t}</span><small>идея</small></div>}
           </For>
         </Show>
       </div>
@@ -879,6 +955,7 @@ export function ChatWindow() {
       <div class="win" classList={{ minimized: ui.win === "minimized", closed: ui.win === "closed" }}>
         <Feed />
         <LinkPreviewCard />
+        <NotifyList />
         <Show when={ui.channel}><Pin /></Show>
         <Header />
         <Composer />

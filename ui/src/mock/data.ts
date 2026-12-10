@@ -22,6 +22,7 @@ export const settings: Settings = {
   history_on_join: true, history_limit: 200, user_notes: {},
   ui_scale: 100, link_previews: true, placeholders_in_messages: true,
   uploader_url: "", uploader_field: "file", uploader_headers: {}, uploader_link: "", uploader_delete_link: "",
+  alert_sound: true, alert_flash: true, alert_windows: true,
 };
 
 export const profiles: Profile[] = [

@@ -154,6 +154,7 @@ const handlers: Partial<{ [K in keyof Requests]: (a: Requests[K]["args"]) => Req
     handlers["irc.send"]!({ channel, text: out, reply_parent_id });
     return ok({ kind: "sent" } as Submitted);
   },
+  "irc.status": () => [],
   "input.commands": () => ({
     commands: [
       ...profiles[0].commands.map((c) => ({ name: c.trigger, args: "", description: c.text, custom: true })),

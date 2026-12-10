@@ -2,6 +2,40 @@
   "version": 1,
   "sections": [
     {
+      "id": "accounts",
+      "title": "Аккаунты и вход",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "accounts",
+          "label": "Аккаунты",
+          "hint": null,
+          "kind": {
+            "type": "custom",
+            "component": "accounts"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "profiles",
+      "title": "Профили",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "profiles",
+          "label": "Профили и перенос данных",
+          "hint": null,
+          "kind": {
+            "type": "custom",
+            "component": "profiles"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
       "id": "chat",
       "title": "Лента",
       "scope": "app",
@@ -108,6 +142,40 @@
       ]
     },
     {
+      "id": "alerts",
+      "title": "Сигналы",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "alert_sound",
+          "label": "Звук",
+          "hint": "Упоминание и хайлайты с галочкой «Звук», когда окно не в фокусе или открыт другой канал",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "alert_flash",
+          "label": "Мигать кнопкой на панели задач",
+          "hint": "При ▷ (пинг, упоминание) и оповещениях",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "alert_windows",
+          "label": "Уведомления Windows",
+          "hint": "При ▷, когда окно свёрнуто или не в фокусе",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
       "id": "input",
       "title": "Ввод и плейсхолдеры",
       "scope": "app",
@@ -124,72 +192,53 @@
       ]
     },
     {
-      "id": "uploader",
-      "title": "Загрузчик файлов",
-      "scope": "app",
+      "id": "commands",
+      "title": "Свои команды",
+      "scope": "profile",
       "fields": [
         {
-          "key": "uploader_url",
-          "label": "Адрес загрузки",
-          "hint": "Файл уходит POST-запросом (multipart). Какие файлы принимаются, решает сайт. Пусто — выключено",
-          "kind": {
-            "type": "text",
-            "placeholder": "https://example.com/upload",
-            "max_len": 500
-          },
-          "optional": false
-        },
-        {
-          "key": "uploader_field",
-          "label": "Поле формы",
+          "key": "commands",
+          "label": "Команды",
           "hint": null,
           "kind": {
-            "type": "text",
-            "placeholder": "file",
-            "max_len": 64
-          },
-          "optional": false
-        },
-        {
-          "key": "uploader_headers",
-          "label": "Заголовки",
-          "hint": null,
-          "kind": {
-            "type": "map",
-            "key": {
-              "type": "text",
-              "placeholder": null,
-              "max_len": null
-            },
-            "key_label": "Заголовок",
-            "value": {
-              "type": "text",
-              "placeholder": null,
-              "max_len": null
-            },
-            "value_label": "Значение"
-          },
-          "optional": false
-        },
-        {
-          "key": "uploader_link",
-          "label": "Ссылка из ответа",
-          "hint": "{путь} — поле JSON-ответа, например https://i.site/{id}. Пусто — весь ответ",
-          "kind": {
-            "type": "text",
-            "placeholder": "{data.link}",
-            "max_len": 200
-          },
-          "optional": false
-        },
-        {
-          "key": "uploader_delete_link",
-          "label": "Ссылка удаления",
-          "hint": null,
-          "kind": {
-            "type": "text",
-            "placeholder": "{data.deletehash}",
-            "max_len": 200
+            "type": "table",
+            "columns": [
+              {
+                "key": "trigger",
+                "label": "Команда",
+                "hint": null,
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "/привет"
+              },
+              {
+                "key": "text",
+                "label": "Текст",
+                "hint": "{1} {2} — слова после команды, {1+} — всё с первого, плюс плейсхолдеры: {channel} {me} {time} {title}…",
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "привет, {1}!"
+              },
+              {
+                "key": "enabled",
+                "label": "Вкл",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false,
+                "default": true
+              }
+            ],
+            "add_label": "Добавить команду"
           },
           "optional": false
         }
@@ -197,7 +246,7 @@
     },
     {
       "id": "highlights_app",
-      "title": "Подсветка: общее",
+      "title": "Подсветка своего ника",
       "scope": "app",
       "fields": [
         {
@@ -227,59 +276,6 @@
             "min": 1,
             "max": 8,
             "unit": null
-          },
-          "optional": false
-        }
-      ]
-    },
-    {
-      "id": "user_notes",
-      "title": "Заметки о пользователях",
-      "scope": "app",
-      "fields": [
-        {
-          "key": "user_notes",
-          "label": "Заметки",
-          "hint": "Общие для всех профилей. Пишутся и в карточке пользователя.",
-          "kind": {
-            "type": "map",
-            "key": {
-              "type": "text",
-              "placeholder": null,
-              "max_len": null
-            },
-            "key_label": "Логин",
-            "value": {
-              "type": "text",
-              "placeholder": null,
-              "max_len": null
-            },
-            "value_label": "Заметка"
-          },
-          "optional": false
-        }
-      ]
-    },
-    {
-      "id": "console",
-      "title": "Консоль (slino.exe)",
-      "scope": "app",
-      "fields": [
-        {
-          "key": "colors",
-          "label": "Цвета",
-          "hint": null,
-          "kind": {
-            "type": "bool"
-          },
-          "optional": false
-        },
-        {
-          "key": "links",
-          "label": "Кликабельные ссылки (OSC 8)",
-          "hint": null,
-          "kind": {
-            "type": "bool"
           },
           "optional": false
         }
@@ -470,59 +466,6 @@
       ]
     },
     {
-      "id": "commands",
-      "title": "Свои команды",
-      "scope": "profile",
-      "fields": [
-        {
-          "key": "commands",
-          "label": "Команды",
-          "hint": null,
-          "kind": {
-            "type": "table",
-            "columns": [
-              {
-                "key": "trigger",
-                "label": "Команда",
-                "hint": null,
-                "kind": {
-                  "type": "text",
-                  "placeholder": null,
-                  "max_len": null
-                },
-                "optional": false,
-                "default": "/привет"
-              },
-              {
-                "key": "text",
-                "label": "Текст",
-                "hint": "{1} {2} — слова после команды, {1+} — всё с первого, плюс плейсхолдеры: {channel} {me} {time} {title}…",
-                "kind": {
-                  "type": "text",
-                  "placeholder": null,
-                  "max_len": null
-                },
-                "optional": false,
-                "default": "привет, {1}!"
-              },
-              {
-                "key": "enabled",
-                "label": "Вкл",
-                "hint": null,
-                "kind": {
-                  "type": "bool"
-                },
-                "optional": false,
-                "default": true
-              }
-            ],
-            "add_label": "Добавить команду"
-          },
-          "optional": false
-        }
-      ]
-    },
-    {
       "id": "ignores",
       "title": "Игнор",
       "scope": "profile",
@@ -586,34 +529,125 @@
       ]
     },
     {
-      "id": "accounts",
-      "title": "Аккаунты и вход",
+      "id": "user_notes",
+      "title": "Заметки о пользователях",
       "scope": "app",
       "fields": [
         {
-          "key": "accounts",
-          "label": "Аккаунты",
-          "hint": null,
+          "key": "user_notes",
+          "label": "Заметки",
+          "hint": "Общие для всех профилей. Пишутся и в карточке пользователя.",
           "kind": {
-            "type": "custom",
-            "component": "accounts"
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Логин",
+            "value": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "value_label": "Заметка"
           },
           "optional": false
         }
       ]
     },
     {
-      "id": "profiles",
-      "title": "Профили",
+      "id": "uploader",
+      "title": "Загрузчик файлов",
       "scope": "app",
       "fields": [
         {
-          "key": "profiles",
-          "label": "Профили и перенос данных",
+          "key": "uploader_url",
+          "label": "Адрес загрузки",
+          "hint": "Файл уходит POST-запросом (multipart). Какие файлы принимаются, решает сайт. Пусто — выключено",
+          "kind": {
+            "type": "text",
+            "placeholder": "https://example.com/upload",
+            "max_len": 500
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_field",
+          "label": "Поле формы",
           "hint": null,
           "kind": {
-            "type": "custom",
-            "component": "profiles"
+            "type": "text",
+            "placeholder": "file",
+            "max_len": 64
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_headers",
+          "label": "Заголовки",
+          "hint": null,
+          "kind": {
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Заголовок",
+            "value": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "value_label": "Значение"
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_link",
+          "label": "Ссылка из ответа",
+          "hint": "{путь} — поле JSON-ответа, например https://i.site/{id}. Пусто — весь ответ",
+          "kind": {
+            "type": "text",
+            "placeholder": "{data.link}",
+            "max_len": 200
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_delete_link",
+          "label": "Ссылка удаления",
+          "hint": null,
+          "kind": {
+            "type": "text",
+            "placeholder": "{data.deletehash}",
+            "max_len": 200
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "console",
+      "title": "Консоль (slino.exe)",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "colors",
+          "label": "Цвета",
+          "hint": null,
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "links",
+          "label": "Кликабельные ссылки (OSC 8)",
+          "hint": null,
+          "kind": {
+            "type": "bool"
           },
           "optional": false
         }

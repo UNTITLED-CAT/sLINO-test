@@ -109,6 +109,8 @@ pub(crate) struct Shared {
     pub chans: Mutex<HashMap<String, Chan>>,
     /// наборы эмоутов: (провайдер, область) → (приоритет, набор)
     pub emotes: Mutex<HashMap<(&'static str, EmoteScope), (u8, Arc<core_api::emotes::EmoteMap>)>>,
+    /// последнее состояние соединений чтения и записи (для окон, открытых позже события)
+    pub conn: Mutex<HashMap<String, Value>>,
 }
 
 const PROVIDER_TITLE: [(&str, &str); 3] = [("7tv", "7TV"), ("bttv", "BetterTTV"), ("ffz", "FrankerFaceZ")];
@@ -326,7 +328,9 @@ impl Module for UiBridge {
                         } else if let Some(e) = env.event::<ProfileSwitched>() {
                             subs.send("profiles.changed", &serde_json::to_value(&*e.new)?);
                         } else if let Some(e) = env.event::<ConnectionChanged>() {
-                            subs.send("irc.connection", &connection_json(e));
+                            let v = connection_json(e);
+                            shared.conn.lock().unwrap().insert(v["kind"].as_str().unwrap_or("").to_string(), v.clone());
+                            subs.send("irc.connection", &v);
                         } else if let Some(e) = env.event::<RoomJoined>() {
                             let has = {
                                 let mut b = shared.badges.lock().unwrap();
