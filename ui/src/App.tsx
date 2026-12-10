@@ -1,11 +1,11 @@
-import { For } from "solid-js";
-import { pending, play, rules, setLive, setScene, setUi, signal, simulate, stop, ui } from "./state";
+import { createEffect, For } from "solid-js";
+import { pending, play, rules, setLive, setScene, setUi, signal, simulate, stop, ui, uiScale } from "./state";
 import { ChatWindow } from "./components/Window";
 import { SignalIcon } from "./components/Icon";
 import type { Signal } from "./types/needed";
 import { SIGNAL_INFO } from "./components/Window";
 import { conditionText } from "./condition";
-import { isApp, view } from "./core/tauri";
+import { applyScale, isApp, view } from "./core/tauri";
 import { applyView, wireWindows } from "./core/windows";
 import { SettingsWindow } from "./components/Settings";
 import { ThreadWindow, UserCard } from "./components/Popups";
@@ -66,6 +66,8 @@ const GAPS: [string, string][] = [
 ];
 
 export function App() {
+  // масштаб из настроек (общий для всех окон: каждое окно слышит settings.changed)
+  createEffect(() => applyScale(uiScale() / 100));
   // В окне приложения — только само окно чата, без демо-панелей и пояснений.
   if (isApp) {
     document.body.classList.add("app", "view-" + view.kind);

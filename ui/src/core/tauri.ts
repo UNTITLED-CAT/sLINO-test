@@ -34,6 +34,19 @@ if (isApp) {
   window.addEventListener("keyup", eatAlt, true);
 }
 
+/** Масштаб интерфейса (1 = 100 %). В окне — масштаб WebView (как Ctrl+колесо в браузере), в браузере — CSS zoom. */
+export async function applyScale(f: number) {
+  document.documentElement.dataset.scale = String(Math.round(f * 100));
+  if (isApp) {
+    try {
+      const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+      await getCurrentWebview().setZoom(f);
+      return;
+    } catch (e) { console.warn("[sLINO] масштаб окна:", e); }
+  }
+  (document.documentElement.style as CSSStyleDeclaration & { zoom: string }).zoom = f === 1 ? "" : String(f);
+}
+
 /** Окно приложения: свернуть / закрыть / таскать за шапку. */
 export async function windowAction(a: "minimize" | "close") {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");

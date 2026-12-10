@@ -157,11 +157,41 @@ async fn fake_http(listener: TcpListener) {
         let Ok((mut tcp, _)) = listener.accept().await else { return };
         let (global, room) = (global.clone(), room.clone());
         tokio::spawn(async move {
-            let mut buf = vec![0u8; 8192];
-            let n = tcp.read(&mut buf).await.unwrap_or(0);
-            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            // читаем запрос целиком (POST загрузки файла приходит несколькими кусками)
+            let mut buf = vec![0u8; 1 << 16];
+            let mut got = Vec::new();
+            loop {
+                let n = tcp.read(&mut buf).await.unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got);
+                if let Some(h) = text.find("\r\n\r\n") {
+                    let len = text[..h]
+                        .lines()
+                        .find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse::<usize>().unwrap_or(0)))
+                        .unwrap_or(0);
+                    if got.len() >= h + 4 + len {
+                        break;
+                    }
+                }
+            }
+            let req = String::from_utf8_lossy(&got).to_string();
             let path = req.split(' ').nth(1).unwrap_or("");
-            let (status, body) = if path == "/helix/chat/badges/global" {
+            let mut ctype = "application/json";
+            let (status, body) = if path == "/page" {
+                // страница для предпросмотра ссылок
+                ctype = "text/html; charset=utf-8";
+                ("200 OK", r#"<html><head><title>Стенд sLINO</title><meta property="og:title" content="Страница стенда sLINO"><meta property="og:description" content="Так выглядит предпросмотр ссылки: заголовок, описание и картинка."><meta property="og:image" content="/pic.svg"><meta property="og:site_name" content="slino-dev"></head><body>стенд</body></html>"#.to_string())
+            } else if path == "/pic.svg" {
+                ctype = "image/svg+xml";
+                ("200 OK", r##"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" rx="12" fill="#2f6fae"/><text x="120" y="68" font-size="22" text-anchor="middle" fill="#fff">sLINO</text></svg>"##.to_string())
+            } else if path == "/upload" {
+                // загрузчик файлов: отвечает как imgur-подобные сайты
+                let name = req.split("filename=\"").nth(1).and_then(|s| s.split('"').next()).unwrap_or("file").to_string();
+                ("200 OK", json!({ "data": { "link": format!("https://files.example/{name}"), "deletehash": "del-1" } }).to_string())
+            } else if path == "/helix/chat/badges/global" {
                 ("200 OK", global)
             } else if path.starts_with("/helix/chat/badges?broadcaster_id=") {
                 ("200 OK", room)
@@ -193,7 +223,7 @@ async fn fake_http(listener: TcpListener) {
             } else {
                 ("404 Not Found", "{}".to_string())
             };
-            let resp = format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let resp = format!("HTTP/1.1 {status}\r\ncontent-type: {ctype}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
             let _ = tcp.write_all(resp.as_bytes()).await;
         });
     }
@@ -286,6 +316,13 @@ async fn main() -> anyhow::Result<()> {
     h.call("profiles.set", json!({ "key": "watch_rules", "value": rules })).await.map_err(anyhow::Error::msg)?;
     h.call("channels.update", json!({ "channel": "gamma", "patch": { "watched": true } })).await.map_err(anyhow::Error::msg)?;
     h.call("profiles.create", json!({ "name": "второй" })).await.map_err(anyhow::Error::msg)?;
+    // своя команда и загрузчик файлов на фейковый сайт
+    let cmds = r##"[{"trigger":"/hi","text":"привет, {1}! это {me} в {channel}","enabled":true}]"##;
+    h.call("profiles.set", json!({ "key": "commands", "value": cmds })).await.map_err(anyhow::Error::msg)?;
+    for (k, v) in [("uploader_url", format!("{http_url}/upload")), ("uploader_link", "{data.link}".into()), ("uploader_delete_link", "https://files.example/delete/{data.deletehash}".into())] {
+        h.call("settings.set", json!({ "key": k, "value": v })).await.map_err(anyhow::Error::msg)?;
+    }
+    println!("slino-dev: страница для предпросмотра ссылок: {http_url}/page");
 
     let ui_listener = TcpListener::bind(("127.0.0.1", port)).await?;
     println!("slino-dev: ядро готово, интерфейс: ws://127.0.0.1:{port}, данные: {}", dir.display());

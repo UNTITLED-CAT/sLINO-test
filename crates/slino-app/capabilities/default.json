@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Окна sLINO: команды ядра, отдельные окна (настройки, карточка, тред, чат), перетаскивание, свернуть/закрыть, ссылки во внешнем браузере",
+  "description": "Окна sLINO: команды ядра, отдельные окна (настройки, карточка, тред, чат), перетаскивание, свернуть/закрыть, ссылки во внешнем браузере, масштаб",
   "windows": ["*"],
   "permissions": [
     "core:default",
@@ -12,6 +12,7 @@
     "core:window:allow-minimize",
     "core:window:allow-unminimize",
     "core:window:allow-set-focus",
-    "core:window:allow-close"
+    "core:window:allow-close",
+    "core:webview:allow-set-webview-zoom"
   ]
 }

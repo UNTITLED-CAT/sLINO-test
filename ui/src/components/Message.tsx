@@ -3,6 +3,7 @@ import type { Badge } from "../types/Badge";
 import type { ChatMessage } from "../types/ChatMessage";
 import type { Fragment } from "../types/Fragment";
 import { Icon } from "./Icon";
+import { linkEnter, linkLeave } from "./LinkPreview";
 import { appSettings, badgeImages, currentProfile, insertText, replyCount, replyTo, setUi, threadRoot, ui } from "../state";
 
 /** Подстройка цвета ника под тёмный фон (ядро отдаёт цвет как есть). */
@@ -51,7 +52,7 @@ export function Fragments(props: { fragments: Fragment[] }) {
           case "text": return <>{f.text}</>;
           case "emote": return <img class={"emote" + (f.zero_width && prev()?.type === "emote" ? " zw" : "")} src={f.url} alt={f.name} title={`${f.name} · ${f.provider}`} />;
           case "mention": return <span class="mention">{f.text}</span>;
-          case "link": return <a class="link" href={f.url} target="_blank" rel="noreferrer">{f.text}</a>;
+          case "link": return <a class="link" href={f.url} target="_blank" rel="noreferrer" onMouseEnter={(e) => linkEnter(e, f.url)} onMouseLeave={linkLeave} onClick={linkLeave}>{f.text}</a>;
         }
       }}
     </For>

@@ -1,17 +1,10 @@
 // Автодополнение в поле ввода: «:» эмоуты, «/» команды, «@» ники, Tab по слову — как в Chatterino.
-import { allMessages, emoteSets } from "./state";
+import { allMessages, emoteSets, inputHelp } from "./state";
 
 export type Suggestion = { kind: "emote" | "command" | "user"; value: string; label: string; hint?: string; img?: string };
 
-export const COMMANDS: [string, string][] = [
-  ["/me", "текст действием"], ["/w", "шёпот: /w ник текст"], ["/reply", "ответ на сообщение"], ["/color", "сменить цвет ника"],
-  ["/user", "карточка пользователя"], ["/usercard", "карточка в отдельном окне"], ["/chatters", "список зрителей"],
-  ["/timeout", "таймаут: /timeout ник секунды"], ["/untimeout", "снять таймаут"], ["/ban", "бан"], ["/unban", "разбан"],
-  ["/delete", "удалить сообщение"], ["/clear", "очистить чат"], ["/slow", "медленный режим"], ["/slowoff", "выключить медленный"],
-  ["/followers", "только фолловеры"], ["/subscribers", "только сабы"], ["/emoteonly", "только эмоуты"], ["/uniquechat", "R9K"],
-  ["/mod", "дать модера"], ["/vip", "дать VIP"], ["/raid", "рейд"], ["/shoutout", "шаутаут"], ["/marker", "маркер стрима"],
-  ["/block", "заблокировать"], ["/unblock", "разблокировать"], ["/popout", "чат в браузере"], ["/settings", "настройки"],
-];
+/** Команды для «/»: свои команды профиля и встроенные — список даёт ядро (input.commands). */
+const commands = () => inputHelp.commands.map((c) => [c.name, c.custom ? "своя: " + c.description : (c.args ? c.args + " — " : "") + c.description] as [string, string]);
 
 const uniqueEmotes = () => {
   const seen = new Map<string, { name: string; url: string; provider: string }>();
@@ -46,7 +39,7 @@ export function suggest(word: string, atStart: boolean, tab = false): Suggestion
       .map((e) => ({ kind: "emote", value: e.name, label: e.name, hint: e.provider, img: e.url }));
   }
   if (word.startsWith("/") && atStart) {
-    return COMMANDS.filter(([c]) => starts(c, word)).slice(0, 8).map(([c, h]) => ({ kind: "command", value: c, label: c, hint: h }));
+    return commands().filter(([c]) => starts(c, word)).slice(0, 8).map(([c, h]) => ({ kind: "command", value: c, label: c, hint: h }));
   }
   if (word.startsWith("@") && word.length >= 2) {
     return rank(users(), ([l, d]) => l + " " + d, word.slice(1)).slice(0, 8)

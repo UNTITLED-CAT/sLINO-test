@@ -55,6 +55,143 @@
             "unit": "сообщений"
           },
           "optional": false
+        },
+        {
+          "key": "history_on_join",
+          "label": "Подгружать недавние сообщения",
+          "hint": "При входе в канал: сообщения, написанные до запуска (сервис recent-messages)",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        },
+        {
+          "key": "history_limit",
+          "label": "Сколько недавних сообщений",
+          "hint": null,
+          "kind": {
+            "type": "int",
+            "min": 10,
+            "max": 800,
+            "unit": "сообщений"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "window",
+      "title": "Окно",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "ui_scale",
+          "label": "Масштаб интерфейса",
+          "hint": "Также Ctrl+= и Ctrl+−, Ctrl+0 — 100 %",
+          "kind": {
+            "type": "int",
+            "min": 50,
+            "max": 250,
+            "unit": "%"
+          },
+          "optional": false
+        },
+        {
+          "key": "link_previews",
+          "label": "Предпросмотр ссылок при наведении",
+          "hint": "Заголовок, описание и картинка страницы. Страницу открывает сам sLINO, сайт видит ваш IP",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "input",
+      "title": "Ввод и плейсхолдеры",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "placeholders_in_messages",
+          "label": "Плейсхолдеры в обычных сообщениях",
+          "hint": "{channel} канал, {me} свой ник, {time} {date}, {title} {game} {viewers} {uptime} стрим, {random:а|б|в}. {{ — просто скобка",
+          "kind": {
+            "type": "bool"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "uploader",
+      "title": "Загрузчик файлов",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "uploader_url",
+          "label": "Адрес загрузки",
+          "hint": "Файл уходит POST-запросом (multipart). Какие файлы принимаются, решает сайт. Пусто — выключено",
+          "kind": {
+            "type": "text",
+            "placeholder": "https://example.com/upload",
+            "max_len": 500
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_field",
+          "label": "Поле формы",
+          "hint": null,
+          "kind": {
+            "type": "text",
+            "placeholder": "file",
+            "max_len": 64
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_headers",
+          "label": "Заголовки",
+          "hint": null,
+          "kind": {
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Заголовок",
+            "value": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "value_label": "Значение"
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_link",
+          "label": "Ссылка из ответа",
+          "hint": "{путь} — поле JSON-ответа, например https://i.site/{id}. Пусто — весь ответ",
+          "kind": {
+            "type": "text",
+            "placeholder": "{data.link}",
+            "max_len": 200
+          },
+          "optional": false
+        },
+        {
+          "key": "uploader_delete_link",
+          "label": "Ссылка удаления",
+          "hint": null,
+          "kind": {
+            "type": "text",
+            "placeholder": "{data.deletehash}",
+            "max_len": 200
+          },
+          "optional": false
         }
       ]
     },
@@ -90,6 +227,34 @@
             "min": 1,
             "max": 8,
             "unit": null
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "user_notes",
+      "title": "Заметки о пользователях",
+      "scope": "app",
+      "fields": [
+        {
+          "key": "user_notes",
+          "label": "Заметки",
+          "hint": "Общие для всех профилей. Пишутся и в карточке пользователя.",
+          "kind": {
+            "type": "map",
+            "key": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "key_label": "Логин",
+            "value": {
+              "type": "text",
+              "placeholder": null,
+              "max_len": null
+            },
+            "value_label": "Заметка"
           },
           "optional": false
         }
@@ -141,7 +306,8 @@
                   "placeholder": null,
                   "max_len": null
                 },
-                "optional": false
+                "optional": false,
+                "default": "слово"
               },
               {
                 "key": "regex",
@@ -200,6 +366,157 @@
               }
             ],
             "add_label": "Добавить хайлайт"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "watch_rules",
+      "title": "Уведомления",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "watch_rules",
+          "label": "Правила",
+          "hint": null,
+          "kind": {
+            "type": "table",
+            "columns": [
+              {
+                "key": "name",
+                "label": "Название",
+                "hint": null,
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "Новое правило"
+              },
+              {
+                "key": "signal",
+                "label": "Сигнал",
+                "hint": null,
+                "kind": {
+                  "type": "choice",
+                  "options": [
+                    {
+                      "value": "activity",
+                      "label": "□ активность"
+                    },
+                    {
+                      "value": "ping",
+                      "label": "▷ пинг"
+                    }
+                  ]
+                },
+                "optional": false
+              },
+              {
+                "key": "enabled",
+                "label": "Вкл",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false,
+                "default": true
+              },
+              {
+                "key": "cooldown_seconds",
+                "label": "Не чаще, раз в",
+                "hint": null,
+                "kind": {
+                  "type": "int",
+                  "min": 0,
+                  "max": 86400,
+                  "unit": "с"
+                },
+                "optional": false,
+                "default": 60
+              },
+              {
+                "key": "channels",
+                "label": "Каналы",
+                "hint": "Пусто — все отмеченные каналы (пункт «Отслеживать» в меню канала)",
+                "kind": {
+                  "type": "list",
+                  "item": {
+                    "type": "text",
+                    "placeholder": null,
+                    "max_len": null
+                  },
+                  "item_label": "канал"
+                },
+                "optional": false
+              },
+              {
+                "key": "when",
+                "label": "Условие",
+                "hint": "Без условия — любое сообщение. Например: ИЛИ(автор — модератор, текст содержит «розыгрыш»)",
+                "kind": {
+                  "type": "custom",
+                  "component": "condition"
+                },
+                "optional": true
+              }
+            ],
+            "add_label": "Добавить правило"
+          },
+          "optional": false
+        }
+      ]
+    },
+    {
+      "id": "commands",
+      "title": "Свои команды",
+      "scope": "profile",
+      "fields": [
+        {
+          "key": "commands",
+          "label": "Команды",
+          "hint": null,
+          "kind": {
+            "type": "table",
+            "columns": [
+              {
+                "key": "trigger",
+                "label": "Команда",
+                "hint": null,
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "/привет"
+              },
+              {
+                "key": "text",
+                "label": "Текст",
+                "hint": "{1} {2} — слова после команды, {1+} — всё с первого, плюс плейсхолдеры: {channel} {me} {time} {title}…",
+                "kind": {
+                  "type": "text",
+                  "placeholder": null,
+                  "max_len": null
+                },
+                "optional": false,
+                "default": "привет, {1}!"
+              },
+              {
+                "key": "enabled",
+                "label": "Вкл",
+                "hint": null,
+                "kind": {
+                  "type": "bool"
+                },
+                "optional": false,
+                "default": true
+              }
+            ],
+            "add_label": "Добавить команду"
           },
           "optional": false
         }

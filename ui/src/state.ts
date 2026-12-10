@@ -10,6 +10,9 @@ import type { ReplyTo } from "./types/ReplyTo";
 import type { ChannelInfo, ChannelPatch, EmoteSet, ModAction, NotifyEvent, PinnedMessage, Signal, WatchRule } from "./types/needed";
 import type { BadgeImage, CoreBridge } from "./core/bridge";
 import { demoLive, demoSimulate, mockCore } from "./core/mock";
+import { authors, makeMessage } from "./mock/data";
+import type { InputHelp } from "./types/InputHelp";
+import type { LinkPreview } from "./types/LinkPreview";
 import { isApp, tauriCore, view } from "./core/tauri";
 
 /** Единственная точка подключения ядра. Для Tauri сюда встанет tauriCore. */
@@ -71,7 +74,7 @@ export const loadBadges = (ch: string) => core.call("badges.list", { channel: ch
 export const [bans, setBans] = createStore<Record<string, boolean>>({});
 
 const NO_PROFILE: Profile = {
-  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
+  name: "…", account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [], commands: [],
 };
 const NO_CHANNEL: ChannelInfo = {
   login: "", display_name: "…", live: false, title: null, category: null, viewers: null, started_at: null, unread: 0, mentions: 0,
@@ -104,6 +107,7 @@ async function boot() {
   setAppSettings("v", await core.call("settings.get", {}));
   setAccounts(await core.call("accounts.list", {}));
   setRules(await core.call("notify.rules", {}));
+  loadInputHelp();
   setEvents(await core.call("notify.pending", {}));
   if (document.hasFocus()) markSeen(events.filter((e) => !e.seen && e.channel === ui.channel).map((e) => e.id));
 }
@@ -129,7 +133,7 @@ core.on("channels.changed", (info) => {
 core.on("pins.changed", ({ channel, pin }) => setPins(channel, pin));
 core.on("settings.changed", (v) => setAppSettings("v", v));
 core.on("accounts.changed", (list) => setAccounts(list));
-core.on("profiles.changed", (p) => { const i = profiles.findIndex((x) => x.name === p.name); if (i >= 0) setProfiles(i, reconcile(p)); });
+core.on("profiles.changed", (p) => { const i = profiles.findIndex((x) => x.name === p.name); if (i >= 0) setProfiles(i, reconcile(p)); loadInputHelp(); });
 /** Наборы эмоутов для пикера: свои у каждого канала. */
 let emotesFor = "";
 export async function loadEmotes(ch: string) {
@@ -360,18 +364,95 @@ export async function toggleBan(login: string, ch = ui.channel) {
 /** Отправленные сообщения: ↑ в пустом поле листает их, как в Chatterino. */
 export const sentHistory: string[] = [];
 
-export function sendText(text: string, replyTo: ReplyTo | null, channel = ui.channel) {
+export async function sendText(text: string, replyTo: ReplyTo | null, channel = ui.channel): Promise<boolean> {
   text = text.trim();
-  if (!text) return;
+  if (!text) return false;
   sentHistory.push(text);
-  // своё сообщение придёт обратно потоком chat (эхо Twitch через конвейер ядра)
-  core.call("irc.send", { channel, text, reply_parent_id: replyTo?.id ?? null }).catch((e) => toast("Не отправлено: " + String(e)));
+  // Ядро (модуль input) раскрывает свои команды и плейсхолдеры, выполняет /timeout /ban /me /join…
+  // Обычное сообщение вернётся потоком chat (эхо Twitch через конвейер ядра).
+  try {
+    const r = await core.call("input.submit", { channel, text, reply_parent_id: replyTo?.id ?? null });
+    if ("Err" in r) { toast(r.Err); return false; }
+    if (r.Ok.kind === "done") toast(r.Ok.note);
+    if (r.Ok.kind === "local") localLine(channel, r.Ok.text);
+    return true;
+  } catch (e) { toast("Не отправлено: " + String(e)); return false; }
+}
+
+/** Системная строка только для себя (ответ /help, /uptime): в ленту канала, в Twitch не уходит. */
+export function localLine(channel: string, text: string) {
+  const m = makeMessage(authors.self, "", { channel, at: Date.now(), kind: "system", system_text: text });
+  m.id = "local-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+  setFeeds(produce((f) => { (f[channel] ??= []).push({ type: "message", ...m }); }));
+}
+
+// ---------- команды для подсказки «/» ----------
+export const [inputHelp, setInputHelp] = createStore<InputHelp>({ commands: [], placeholders: [] });
+export const loadInputHelp = () => core.call("input.commands", {}).then((h) => setInputHelp(reconcile(h))).catch(() => {});
+
+// ---------- масштаб ----------
+export const uiScale = () => appSettings.v?.ui_scale ?? 100;
+/** Ctrl+= / Ctrl+- / Ctrl+0: шаг 10 %, от 50 до 250. */
+export function stepScale(dir: 1 | -1 | 0) {
+  const next = dir === 0 ? 100 : Math.min(250, Math.max(50, Math.round(uiScale() / 10) * 10 + dir * 10));
+  if (next === uiScale()) return;
+  if (appSettings.v) setAppSettings("v", "ui_scale", next);
+  core.call("settings.set", { key: "ui_scale", value: String(next) }).then((r) => { if ("Err" in r) toast(r.Err); });
+  toast(`Масштаб ${next} %`);
+}
+
+// ---------- предпросмотр ссылок ----------
+const previews = new Map<string, Promise<LinkPreview | string>>();
+/** Предпросмотр (из кэша, если уже спрашивали). Строка — ошибка для подписи. */
+export function linkPreview(url: string): Promise<LinkPreview | string> {
+  const full = /^https?:\/\//i.test(url) ? url : "https://" + url;
+  let p = previews.get(full);
+  if (!p) {
+    p = core.call("links.preview", { url: full }).then((r) => ("Err" in r ? r.Err : r.Ok)).catch((e) => String(e));
+    previews.set(full, p);
+  }
+  return p;
+}
+
+// ---------- загрузка файлов ----------
+/** Файл ждёт подтверждения загрузки (плашка над полем ввода). */
+export const [upload, setUpload] = createStore<{ file: File | null; busy: boolean }>({ file: null, busy: false });
+export const uploaderHost = () => { try { return new URL(appSettings.v?.uploader_url ?? "").host; } catch { return ""; } };
+export function offerUpload(file: File) {
+  if (!uploaderHost()) { toast("Загрузчик не настроен", { label: "Настроить", run: () => openSettings("uploader") }); return; }
+  setUpload({ file, busy: false });
+}
+/** Выбрать файл с диска и предложить загрузить. */
+export function pickFile() {
+  if (!uploaderHost()) { offerUpload(new File([], "")); return; }
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.onchange = () => { const f = inp.files?.[0]; if (f) offerUpload(f); };
+  inp.click();
+}
+export async function confirmUpload() {
+  const f = upload.file;
+  if (!f || upload.busy) return;
+  setUpload("busy", true);
+  try {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    const r = await core.call("files.upload", { name: f.name || "file", mime: f.type, data_base64: btoa(bin) });
+    if ("Err" in r) { toast("Не загружено: " + r.Err); return; }
+    insertText(r.Ok.link);
+    toast(r.Ok.delete_link ? "Загружено. Ссылка удаления скопирована" : "Загружено: ссылка в поле ввода");
+    if (r.Ok.delete_link) navigator.clipboard?.writeText(r.Ok.delete_link).catch(() => {});
+  } catch (e) { toast("Не загружено: " + String(e)); }
+  finally { setUpload({ file: null, busy: false }); }
 }
 
 export function sendDraft() {
   if (!ui.draft.trim()) return;
-  sendText(ui.draft, ui.reply);
+  const [text, reply] = [ui.draft, ui.reply];
   setUi({ draft: "", reply: null });
+  // не вышло (неизвестная команда, нет прав) — вернуть текст в поле, чтобы поправить
+  sendText(text, reply).then((ok) => { if (!ok && !ui.draft) setUi({ draft: text, reply }); });
 }
 
 /** Вставить текст в поле ввода (ПКМ по нику и т. п.). */
@@ -427,6 +508,25 @@ export function stop() {
   if (timer) window.clearInterval(timer);
   timer = undefined;
   setUi("autoplay", false);
+}
+
+// ---------- масштаб: Ctrl+= / Ctrl+- / Ctrl+0 и Ctrl+колесо, в любом окне ----------
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey) return;
+    const k = e.code;
+    if (k === "Equal" || k === "NumpadAdd") { e.preventDefault(); stepScale(1); }
+    else if (k === "Minus" || k === "NumpadSubtract") { e.preventDefault(); stepScale(-1); }
+    else if ((k === "Digit0" || k === "Numpad0") && !e.shiftKey) { e.preventDefault(); stepScale(0); }
+  });
+  let wheelAt = 0;
+  document.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (Date.now() - wheelAt < 120) return; // тачпад шлёт много мелких событий
+    wheelAt = Date.now();
+    stepScale(e.deltaY < 0 ? 1 : -1);
+  }, { passive: false });
 }
 
 // ---------- клавиши окна ----------

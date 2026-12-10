@@ -10,6 +10,8 @@ import SCHEMA from "./settings-schema.json";
 import type { SettingsSchema } from "../types/SettingsSchema";
 import type { Field } from "../types/Field";
 import type { Profile } from "../types/Profile";
+import type { Submitted } from "../types/Submitted";
+import type { LinkPreview } from "../types/LinkPreview";
 
 const feeds: Record<string, ChatItem[]> = initialFeeds();
 const listeners: { [K in keyof Streams]?: ((p: Streams[K]) => void)[] } = {};
@@ -138,6 +140,34 @@ const handlers: Partial<{ [K in keyof Requests]: (a: Requests[K]["args"]) => Req
   "notify.mark_seen": ({ ids }) => pendingEvents.forEach((e) => { if (ids.includes(e.id)) e.seen = true; }),
   "notify.rules": () => watchRules,
   "badges.list": () => ({}),
+  // макет: упрощённая копия модуля input ядра (свои команды, {channel} {me} {1}, /me /help)
+  "input.submit": ({ channel, text, reply_parent_id }) => {
+    const p = profiles.find((x) => x.name === activeProfile) ?? profiles[0];
+    const words = text.trim().split(/\s+/);
+    const cmd = p.commands.find((c) => c.enabled && c.trigger.toLowerCase() === words[0].toLowerCase());
+    const fill = (t: string, args: string[] | null) => t.replace(/\{(\w+\+?)\}/g, (all, k: string) =>
+      k === "channel" ? channel : k === "me" ? SELF_LOGIN : args && /^\d+$/.test(k) ? args[+k - 1] ?? "" : args && /^\d+\+$/.test(k) ? args.slice(+k.slice(0, -1) - 1).join(" ") : all);
+    let out = cmd ? fill(cmd.text, words.slice(1)) : fill(text.trim(), null);
+    if (out.startsWith("/me ")) out = "\u0001ACTION " + out.slice(4) + "\u0001";
+    else if (out === "/help") return ok({ kind: "local", text: "/me текст — от третьего лица\n/timeout ник [время] — таймаут\n/ban ник — бан" } as Submitted);
+    else if (out.startsWith("/")) return err(`неизвестная команда ${out.split(" ")[0]}. /help — список`);
+    handlers["irc.send"]!({ channel, text: out, reply_parent_id });
+    return ok({ kind: "sent" } as Submitted);
+  },
+  "input.commands": () => ({
+    commands: [
+      ...profiles[0].commands.map((c) => ({ name: c.trigger, args: "", description: c.text, custom: true })),
+      { name: "/me", args: "текст", description: "сообщение от третьего лица", custom: false },
+      { name: "/timeout", args: "ник [время]", description: "таймаут: 600, 30s, 10m, 1h", custom: false },
+      { name: "/help", args: "", description: "список команд", custom: false },
+    ],
+    placeholders: [["{channel}", "канал"], ["{me}", "свой ник"], ["{1}", "слово после команды"]],
+  }),
+  "links.preview": ({ url }) => ok({
+    url, kind: /\.(png|jpe?g|gif|webp)$/i.test(url) ? "image" : "page", site: new URL(url.includes("://") ? url : "https://" + url).hostname,
+    title: "Заголовок страницы (макет)", description: "Так выглядит предпросмотр ссылки: описание страницы из её Open Graph.", image: null, content_type: "text/html", size: null,
+  } as LinkPreview),
+  "files.upload": ({ name }) => (settings.uploader_url ? ok({ link: "https://files.example/" + encodeURIComponent(name), delete_link: null }) : err("загрузчик не настроен: Настройки → Загрузчик файлов")),
 };
 
 // ---------- настройки, профили, аккаунты ----------
@@ -208,7 +238,7 @@ Object.assign(handlers, {
     name = name.trim();
     if (!name) return err("пустое имя");
     if (profiles.some((p) => p.name === name)) return err(`профиль «${name}» уже есть`);
-    profiles.push({ name, account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [] });
+    profiles.push({ name, account: null, channels: [], active_channel: null, highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [], commands: [] });
     return ok(null);
   },
   "profiles.copy": ({ from, name }: { from: string; name: string }) => {

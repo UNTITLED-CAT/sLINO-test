@@ -50,7 +50,7 @@ export async function openWindow(v: Exclude<View, { kind: "main" }>) {
   const title = v.kind === "settings" ? "sLINO — настройки" : v.kind === "user" ? `sLINO — ${v.login}` : v.kind === "thread" ? "sLINO — тред" : `sLINO — ${v.login}`;
   const w = new WebviewWindow(label, {
     url: "index.html?" + params.toString(), title, ...(await fitToScreen(SIZES[v.kind])), center: true,
-    decorations: false, shadow: true, resizable: true, transparent: v.kind === "chat", focus: true,
+    decorations: false, shadow: true, resizable: true, dragDropEnabled: false, transparent: v.kind === "chat", focus: true,
   });
   w.once("tauri://error", (e) => console.warn("[sLINO] окно не открылось:", e));
 }

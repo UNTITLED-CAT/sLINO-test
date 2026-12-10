@@ -6,7 +6,10 @@ import type { ChannelInfo, ChannelSearchHit } from "../types/needed";
 import {
   addChannel, channelName, channels, channelSignal, core, currentChannel, currentProfile, emoteSets, feeds, moveChannel, parseLogin, pins, profiles,
   removeChannel, updateChannel, openSettings, clearFeed, rejoin, appSettings, ownPin, popout, setOwnPin, accountLogin, isAnon, effectiveAccount, toggleAnon, useProfile, jumpToNext, openChannel, pending, sendDraft, sentHistory, setUi, signal, toggleOverlay, ui,
+  upload, setUpload, offerUpload, confirmUpload, uploaderHost, pickFile,
 } from "../state";
+
+const fileSize = (b: number) => (b < 1024 * 1024 ? Math.max(1, Math.round(b / 1024)) + " КБ" : (b / 1024 / 1024).toFixed(1) + " МБ");
 import { Icon, SignalIcon } from "./Icon";
 import { Message, readable } from "./Message";
 import { suggest, wordAt, type Suggestion } from "../complete";
@@ -14,6 +17,7 @@ import { ThreadWindow, UserCard } from "./Popups";
 import { ContextMenu } from "./ContextMenu";
 import { SettingsWindow } from "./Settings";
 import { ChatPopout } from "./Popout";
+import { LinkPreviewCard } from "./LinkPreview";
 
 // часы для времени в эфире: тикают раз в 20 с
 const [now, setNow] = createSignal(Date.now());
@@ -231,6 +235,10 @@ const moreMenu = (): { title: string; items: MoreItem[] }[] => {
       { label: "Уведомлять о начале стрима", toggle: () => !!info()?.live_alert, run: () => flip("live_alert") },
       { label: "Заглушить (без счётчиков)", toggle: () => !!info()?.muted, run: () => flip("muted") },
       { label: "Правила уведомлений…", run: () => openSettings("watch_rules") },
+    ] },
+    { title: "Ввод", items: [
+      { label: "Загрузить файл…", run: () => { close(); pickFile(); }, hint: "Или вставьте файл (Ctrl+V) / перетащите в окно. Сайт — ⚙ → Загрузчик файлов" },
+      { label: "Свои команды…", run: () => openSettings("commands") },
     ] },
     { title: "Лента", items: [
       { label: "Очистить сообщения", run: () => { clearFeed(ch); close(); }, hint: "Только у вас; на Twitch ничего не удаляется" },
@@ -464,8 +472,24 @@ function Composer() {
   onMount(() => {
     const ro = new ResizeObserver(() => box.closest<HTMLElement>(".win")!.style.setProperty("--composer-h", box.offsetHeight + "px"));
     ro.observe(box);
-    onCleanup(() => ro.disconnect());
+    // файл можно бросить в любое место окна чата: предложим загрузить
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); };
+    const drop = (e: DragEvent) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (!f) return;
+      e.preventDefault();
+      offerUpload(f);
+    };
+    document.addEventListener("dragover", over);
+    document.addEventListener("drop", drop);
+    onCleanup(() => { ro.disconnect(); document.removeEventListener("dragover", over); document.removeEventListener("drop", drop); });
   });
+  const onPaste = (e: ClipboardEvent) => {
+    const f = e.clipboardData?.files?.[0];
+    if (!f) return; // обычный текст вставляется как обычно
+    e.preventDefault();
+    offerUpload(f);
+  };
 
   const refresh = (tab = false) => {
     const [a, , w] = wordAt(input.value, input.selectionStart);
@@ -488,7 +512,9 @@ function Composer() {
     if (list.length) {
       if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) { e.preventDefault(); setSel((i) => (i + 1) % list.length); if (e.key === "Tab" && list.length === 1) accept(list[0]); return; }
       if (e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { e.preventDefault(); setSel((i) => (i - 1 + list.length) % list.length); return; }
-      if (e.key === "Enter") { e.preventDefault(); accept(list[sel()]); return; }
+      // слово уже набрано целиком (например «/help») — Enter отправляет, а не дополняет
+      if (e.key === "Enter" && list[sel()].value !== wordAt(input.value, input.selectionStart)[2]) { e.preventDefault(); accept(list[sel()]); return; }
+      if (e.key === "Enter") setSugs([]);
       if (e.key === "Escape") { e.preventDefault(); setSugs([]); return; }
     }
     if (e.key === "Tab") {
@@ -526,6 +552,18 @@ function Composer() {
           <div class="sug-help">↑↓ или Tab выбрать · Enter вставить · Esc закрыть</div>
         </div>
       </Show>
+      <Show when={upload.file}>
+        {(f) => (
+          <div class="reply-bar upload-bar glass">
+            <span class="reply-ico">⇪</span>
+            <span class="reply-txt">{upload.busy ? "Загружаю" : "Загрузить"} <b>{f().name || "файл"}</b> ({fileSize(f().size)}) на {uploaderHost()}{upload.busy ? "…" : "?"}</span>
+            <Show when={!upload.busy}>
+              <button class="mini" onClick={confirmUpload}>Загрузить</button>
+              <button class="icon-btn small-x" title="Не загружать" onClick={() => setUpload({ file: null, busy: false })}><Icon name="close" size={14} /></button>
+            </Show>
+          </div>
+        )}
+      </Show>
       <Show when={ui.reply}>
         {(r) => (
           <div class="reply-bar glass">
@@ -545,6 +583,7 @@ function Composer() {
           value={ui.draft}
           onInput={(e) => { setUi("draft", e.currentTarget.value.replace(/\n/g, " ")); histPos = -1; refresh(); }}
           onKeyDown={onKey}
+          onPaste={onPaste}
           onBlur={() => setTimeout(() => setSugs([]), 100)}
         />
         <button
@@ -839,6 +878,7 @@ export function ChatWindow() {
       </Show>
       <div class="win" classList={{ minimized: ui.win === "minimized", closed: ui.win === "closed" }}>
         <Feed />
+        <LinkPreviewCard />
         <Show when={ui.channel}><Pin /></Show>
         <Header />
         <Composer />

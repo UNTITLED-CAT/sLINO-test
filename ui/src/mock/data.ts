@@ -20,6 +20,8 @@ export const settings: Settings = {
   timestamps: true, timestamp_format: "%H:%M", colors: true, colorize_nicknames: true, links: true,
   max_messages: 500, max_highlight_colors: 3, highlight_self: true, self_highlight_color: "#ff4d6d", badges: true,
   history_on_join: true, history_limit: 200, user_notes: {},
+  ui_scale: 100, link_previews: true, placeholders_in_messages: true,
+  uploader_url: "", uploader_field: "file", uploader_headers: {}, uploader_link: "", uploader_delete_link: "",
 };
 
 export const profiles: Profile[] = [
@@ -32,11 +34,11 @@ export const profiles: Profile[] = [
         condition: { not: { any: [{ author: ["nightbot"] }, { is_reply: true }] } } },
       { pattern: "баг(и|ов)?", color: "#2bd47d", alert: false, sound: false, regex: true, case_sensitive: false },
     ],
-    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
+    ignored_users: ["spam_bot_9000"], ignored_phrases: [], user_colors: { meowkalka: "#c792ff" }, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [], commands: [{ trigger: "/hi", text: "привет, {1}! я {me}", enabled: true }],
   },
   {
     name: "Модерка", account: "99000111", channels: ["slino_dev"], active_channel: "slino_dev",
-    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [],
+    highlights: [], ignored_users: [], ignored_phrases: [], user_colors: {}, pins: {}, anonymous: false, channel_meta: {}, watch_rules: [], commands: [],
   },
 ];
 

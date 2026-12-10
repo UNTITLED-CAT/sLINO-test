@@ -9,6 +9,10 @@ import type { Profile } from "../types/Profile";
 import type { Settings } from "../types/Settings";
 import type { SettingsSchema } from "../types/SettingsSchema";
 import type { Account } from "../types/Account";
+import type { Submitted } from "../types/Submitted";
+import type { InputHelp } from "../types/InputHelp";
+import type { LinkPreview } from "../types/LinkPreview";
+import type { Uploaded } from "../types/Uploaded";
 import type {
   ChannelInfo, ChannelPatch, ChannelSearchHit, EmoteSet, MigratePart, ModAction, NotifyEvent, PinnedMessage, UserCardInfo, WatchRule,
 } from "../types/needed";
@@ -58,6 +62,13 @@ export type Requests = {
   "notify.rules": { args: {}; result: WatchRule[] };
   // картинки бейджей Twitch для канала: «имя/версия» → картинка (глобальные + канала)
   "badges.list": { args: { channel: string }; result: Record<string, BadgeImage> };
+  // ввод: свои команды профиля → плейсхолдеры → встроенные команды (/me /timeout /ban /join…) → чат
+  "input.submit": { args: { channel: string; text: string; reply_parent_id: string | null }; result: CoreResult<Submitted> };
+  "input.commands": { args: {}; result: InputHelp };
+  // предпросмотр ссылки (страницу открывает ядро, только при включённом link_previews)
+  "links.preview": { args: { url: string }; result: CoreResult<LinkPreview> };
+  // загрузка файла на сайт из настроек «Загрузчик файлов»
+  "files.upload": { args: { name: string; mime: string; data_base64: string }; result: CoreResult<Uploaded> };
 };
 
 export type Streams = {
