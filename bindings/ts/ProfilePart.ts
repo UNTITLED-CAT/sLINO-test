@@ -3,4 +3,4 @@
 /**
  * Части профиля для переноса между профилями.
  */
-export type ProfilePart = "channels" | "highlights" | "ignores" | "user_colors" | "pins";
+export type ProfilePart = "channels" | "highlights" | "ignores" | "user_colors" | "pins" | "commands";

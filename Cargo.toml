@@ -9,6 +9,7 @@ members = [
     "crates/mod-emotes",
     "crates/mod-chat-pipeline",
     "crates/mod-twitch-api",
+    "crates/mod-input",
     "crates/mod-ui-bridge",
     "crates/slino-cli",
     "crates/slino-app",
@@ -26,6 +27,7 @@ default-members = [
     "crates/mod-emotes",
     "crates/mod-chat-pipeline",
     "crates/mod-twitch-api",
+    "crates/mod-input",
     "crates/mod-ui-bridge",
     "crates/slino-cli",
     "crates/slino-dev",
@@ -46,6 +48,7 @@ mod-emotes = { path = "crates/mod-emotes" }
 mod-chat-pipeline = { path = "crates/mod-chat-pipeline" }
 mod-ui-bridge = { path = "crates/mod-ui-bridge" }
 mod-twitch-api = { path = "crates/mod-twitch-api" }
+mod-input = { path = "crates/mod-input" }
 slino-cli = { path = "crates/slino-cli" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "io-std", "net"] }
 serde = { version = "1", features = ["derive", "rc"] }
@@ -57,6 +60,7 @@ log = { version = "0.4", features = ["std"] }
 futures-util = "0.3"
 tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [profile.release]

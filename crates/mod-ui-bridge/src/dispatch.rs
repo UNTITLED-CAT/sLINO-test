@@ -53,6 +53,10 @@ pub const IMPLEMENTED: &[&str] = &[
     "mod.action",
     "irc.rejoin",
     "notify.rules",
+    "input.submit",
+    "input.commands",
+    "links.preview",
+    "files.upload",
 ];
 
 /// Запросы-заглушки: отвечают пустым значением, пока нет модуля twitch-api / уведомлений.
@@ -431,6 +435,40 @@ pub(crate) async fn call(c: &Caller, sh: &Shared, name: &str, a: Value) -> Resul
             ask(c, EditProfile(Edit::Join(ch.clone()))).await??;
             ask(c, EditProfile(Edit::Move(ch, pos))).await??;
             Ok(Value::Null)
+        }
+        "input.submit" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                channel: String,
+                text: String,
+                #[serde(default)]
+                reply_parent_id: Option<String>,
+            }
+            let A { channel, text, reply_parent_id } = args(name, a)?;
+            core_result(ask(c, mod_input::Submit { channel: norm_channel(&channel), text, reply_to: reply_parent_id }).await?)
+        }
+        "input.commands" => to_json(ask(c, mod_input::ListCommands).await?),
+        "links.preview" => {
+            #[derive(serde::Deserialize)]
+            struct A {
+                url: String,
+            }
+            let A { url } = args(name, a)?;
+            core_result(ask(c, mod_input::Preview(url)).await?)
+        }
+        "files.upload" => {
+            // файл приходит из окна как base64 (вставка из буфера или перетаскивание)
+            #[derive(serde::Deserialize)]
+            struct A {
+                name: String,
+                #[serde(default)]
+                mime: String,
+                data_base64: String,
+            }
+            let A { name: file_name, mime, data_base64 } = args(name, a)?;
+            use base64::Engine;
+            let data = base64::engine::general_purpose::STANDARD.decode(data_base64.as_bytes()).map_err(|_| "files.upload: файл не в base64".to_string())?;
+            core_result(ask(c, mod_input::Upload { file_name, mime, data }).await?)
         }
         n if NOT_YET.contains(&n) => Err(format!("{n}: в ядре пока нет (нужен модуль twitch-api)")),
         n => Err(format!("нет запроса «{n}»")),

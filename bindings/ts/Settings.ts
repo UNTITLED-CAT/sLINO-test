@@ -52,4 +52,36 @@ history_limit: number,
 /**
  * Заметки о пользователях: login → текст. Общие для всех профилей.
  */
-user_notes: { [key in string]: string }, };
+user_notes: { [key in string]: string }, 
+/**
+ * Масштаб интерфейса окна, % (Ctrl+= / Ctrl+- / Ctrl+0).
+ */
+ui_scale: number, 
+/**
+ * Предпросмотр ссылок при наведении (заголовок, описание, картинка). Страницу запрашивает сам sLINO.
+ */
+link_previews: boolean, 
+/**
+ * Плейсхолдеры вида {channel}, {time} в обычных сообщениях (в своих командах работают всегда).
+ */
+placeholders_in_messages: boolean, 
+/**
+ * Загрузчик файлов: адрес, куда отправлять файл (POST multipart). Пусто — загрузка выключена.
+ */
+uploader_url: string, 
+/**
+ * Имя поля формы с файлом.
+ */
+uploader_field: string, 
+/**
+ * Дополнительные заголовки запроса (например, Authorization).
+ */
+uploader_headers: { [key in string]: string }, 
+/**
+ * Шаблон ссылки из ответа: {путь.в.json}; пусто — весь ответ как текст.
+ */
+uploader_link: string, 
+/**
+ * Шаблон ссылки удаления из ответа (необязательно).
+ */
+uploader_delete_link: string, };

@@ -41,13 +41,44 @@ pub struct Runtime {
     streams: StreamHub,
     data_dir: PathBuf,
     started: Instant,
+    /// Счётчик записей состояния: модули ждут по нему, пока владельцы ключей из `reads` их не заполнят.
+    state_rev: tokio::sync::watch::Sender<u64>,
 }
+
+/// Сколько модуль ждёт при старте ключи из `reads`, прежде чем запуститься без них.
+pub const STATE_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn key(from: &str, to: &str, kind: &str, name: &str) -> EdgeKey {
     EdgeKey { from: from.into(), to: to.into(), kind: kind.into(), name: name.into() }
 }
 
 impl Runtime {
+    /// Ждёт, пока ключи из `reads` модуля, у которых есть владелец, будут записаны (не дольше `STATE_WAIT`).
+    async fn wait_reads(&self, name: &'static str) {
+        let Some(m) = self.by_name.get(name) else { return };
+        let keys: Vec<&'static str> = m.reads.iter().copied().filter(|k| self.state_owner.get(k).is_some_and(|o| *o != name)).collect();
+        if keys.is_empty() {
+            return;
+        }
+        let mut rx = self.state_rev.subscribe();
+        let ready = |rt: &Self| {
+            let st = rt.state.read().unwrap();
+            keys.iter().all(|k| st.contains_key(k))
+        };
+        let wait = async {
+            while !ready(self) {
+                if rx.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        if tokio::time::timeout(STATE_WAIT, wait).await.is_err() {
+            let st = self.state.read().unwrap();
+            let missing: Vec<_> = keys.iter().filter(|k| !st.contains_key(*k)).collect();
+            core_api::log::warn!("модуль {name}: не дождался состояния {missing:?}, запускаюсь без него");
+        }
+    }
+
     fn violation(&self, module: &str, kind: &str, name: &str) {
         let mut t = self.trace.lock().unwrap();
         let n = t.violations.entry((module.into(), kind.into(), name.into())).or_default();
@@ -130,6 +161,7 @@ impl Kernel for Runtime {
             return;
         }
         self.state.write().unwrap().insert(key_, value);
+        self.state_rev.send_modify(|r| *r += 1);
     }
 
     fn streams(&self) -> &StreamHub {
@@ -244,6 +276,7 @@ impl Builder {
             streams: StreamHub::default(),
             data_dir: self.data_dir,
             started: Instant::now(),
+            state_rev: tokio::sync::watch::channel(0).0,
         });
 
         let mut modules: HashMap<&'static str, Box<dyn Module>> = self.modules.into_iter().map(|m| (m.manifest().name, m)).collect();
@@ -260,6 +293,9 @@ impl Builder {
             let rt2 = rt.clone();
             let name: &'static str = name;
             tokio::spawn(async move {
+                // Модули стартуют параллельно; без ожидания читатель мог взять пустое состояние
+                // раньше, чем владелец его записал (чат не подключался до смены профиля).
+                rt2.wait_reads(name).await;
                 let res = AssertUnwindSafe(module.run(ctx)).catch_unwind().await;
                 let status = match res {
                     Ok(Ok(())) => "finished".to_string(),

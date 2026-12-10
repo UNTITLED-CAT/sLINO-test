@@ -41,6 +41,23 @@ pub struct Settings {
     pub history_limit: usize,
     /// Заметки о пользователях: login → текст. Общие для всех профилей.
     pub user_notes: std::collections::BTreeMap<String, String>,
+    /// Масштаб интерфейса окна, % (Ctrl+= / Ctrl+- / Ctrl+0).
+    #[ts(type = "number")]
+    pub ui_scale: u32,
+    /// Предпросмотр ссылок при наведении (заголовок, описание, картинка). Страницу запрашивает сам sLINO.
+    pub link_previews: bool,
+    /// Плейсхолдеры вида {channel}, {time} в обычных сообщениях (в своих командах работают всегда).
+    pub placeholders_in_messages: bool,
+    /// Загрузчик файлов: адрес, куда отправлять файл (POST multipart). Пусто — загрузка выключена.
+    pub uploader_url: String,
+    /// Имя поля формы с файлом.
+    pub uploader_field: String,
+    /// Дополнительные заголовки запроса (например, Authorization).
+    pub uploader_headers: std::collections::BTreeMap<String, String>,
+    /// Шаблон ссылки из ответа: {путь.в.json}; пусто — весь ответ как текст.
+    pub uploader_link: String,
+    /// Шаблон ссылки удаления из ответа (необязательно).
+    pub uploader_delete_link: String,
 }
 
 impl Default for Settings {
@@ -59,6 +76,14 @@ impl Default for Settings {
             history_on_join: true,
             history_limit: 200,
             user_notes: Default::default(),
+            ui_scale: 100,
+            link_previews: true,
+            placeholders_in_messages: true,
+            uploader_url: String::new(),
+            uploader_field: "file".into(),
+            uploader_headers: Default::default(),
+            uploader_link: String::new(),
+            uploader_delete_link: String::new(),
         }
     }
 }

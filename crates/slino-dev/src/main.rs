@@ -261,6 +261,7 @@ async fn main() -> anyhow::Result<()> {
             Arc::new(Ffz { api: format!("{http_url}/ffz") }),
         ]),
         api: mod_twitch_api::TwitchApiModule::with(format!("{http_url}/helix")),
+        input: mod_input::InputModule { allow_local: true },
     };
     let _rt = slino_cli::builder(&dir, deps)?.module(ui).start()?;
 

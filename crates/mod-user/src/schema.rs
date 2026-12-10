@@ -27,6 +27,42 @@ pub fn schema() -> SettingsSchema {
                 ],
             ),
             Section::new(
+                "window",
+                "Окно",
+                Scope::App,
+                vec![
+                    Field::new("ui_scale", "Масштаб интерфейса", K::int(50, 250, "%")).hint("Также Ctrl+= и Ctrl+−, Ctrl+0 — 100 %"),
+                    Field::new("link_previews", "Предпросмотр ссылок при наведении", K::Bool)
+                        .hint("Заголовок, описание и картинка страницы. Страницу открывает сам sLINO, сайт видит ваш IP"),
+                ],
+            ),
+            Section::new(
+                "input",
+                "Ввод и плейсхолдеры",
+                Scope::App,
+                vec![Field::new("placeholders_in_messages", "Плейсхолдеры в обычных сообщениях", K::Bool).hint(
+                    "{channel} канал, {me} свой ник, {time} {date}, {title} {game} {viewers} {uptime} стрим, {random:а|б|в}. {{ — просто скобка",
+                )],
+            ),
+            Section::new(
+                "uploader",
+                "Загрузчик файлов",
+                Scope::App,
+                vec![
+                    Field::new("uploader_url", "Адрес загрузки", K::Text { placeholder: Some("https://example.com/upload".into()), max_len: Some(500) })
+                        .hint("Файл уходит POST-запросом (multipart). Какие файлы принимаются, решает сайт. Пусто — выключено"),
+                    Field::new("uploader_field", "Поле формы", K::Text { placeholder: Some("file".into()), max_len: Some(64) }),
+                    Field::new(
+                        "uploader_headers",
+                        "Заголовки",
+                        K::Map { key: Box::new(K::text()), key_label: "Заголовок".into(), value: Box::new(K::text()), value_label: "Значение".into() },
+                    ),
+                    Field::new("uploader_link", "Ссылка из ответа", K::Text { placeholder: Some("{data.link}".into()), max_len: Some(200) })
+                        .hint("{путь} — поле JSON-ответа, например https://i.site/{id}. Пусто — весь ответ"),
+                    Field::new("uploader_delete_link", "Ссылка удаления", K::Text { placeholder: Some("{data.deletehash}".into()), max_len: Some(200) }),
+                ],
+            ),
+            Section::new(
                 "highlights_app",
                 "Подсветка: общее",
                 Scope::App,
@@ -96,6 +132,25 @@ pub fn schema() -> SettingsSchema {
                                 .optional(),
                         ],
                         add_label: "Добавить правило".into(),
+                    },
+                )],
+            ),
+            Section::new(
+                "commands",
+                "Свои команды",
+                Scope::Profile,
+                vec![Field::new(
+                    "commands",
+                    "Команды",
+                    K::Table {
+                        columns: vec![
+                            Field::new("trigger", "Команда", K::text()).default(serde_json::json!("/привет")),
+                            Field::new("text", "Текст", K::text())
+                                .default(serde_json::json!("привет, {1}!"))
+                                .hint("{1} {2} — слова после команды, {1+} — всё с первого, плюс плейсхолдеры: {channel} {me} {time} {title}…"),
+                            Field::new("enabled", "Вкл", K::Bool).default(serde_json::json!(true)),
+                        ],
+                        add_label: "Добавить команду".into(),
                     },
                 )],
             ),

@@ -39,6 +39,7 @@ core_api::module! {
             "profiles.list", "profiles.use", "profiles.create", "profiles.delete", "profiles.edit", "profiles.set",
             "profiles.copy", "profiles.migrate", "profiles.set_account", "profiles.set_anonymous", "profiles.channel_meta", "pins.set_own",
             "twitch.user", "twitch.search", "twitch.mod",
+            "input.submit", "input.commands", "input.preview", "input.upload",
         ],
         reads: ["profiles.active", "accounts.list"],
         writes: [],

@@ -15,6 +15,7 @@ pub struct Deps {
     pub irc: mod_twitch_irc::TwitchIrcModule,
     pub emotes: mod_emotes::EmotesModule,
     pub api: mod_twitch_api::TwitchApiModule,
+    pub input: mod_input::InputModule,
 }
 
 impl Default for Deps {
@@ -24,6 +25,7 @@ impl Default for Deps {
             irc: mod_twitch_irc::TwitchIrcModule::new(),
             emotes: mod_emotes::EmotesModule::standard(),
             api: mod_twitch_api::TwitchApiModule::new(),
+            input: mod_input::InputModule::new(),
         }
     }
 }
@@ -52,6 +54,7 @@ pub fn builder(data_dir: &Path, deps: Deps) -> anyhow::Result<core_runtime::Buil
         .module(deps.irc)
         .module(deps.emotes)
         .module(deps.api)
+        .module(deps.input)
         .module(mod_chat_pipeline::ChatPipelineModule))
 }
 

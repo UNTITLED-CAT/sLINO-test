@@ -26,6 +26,21 @@ function labelOf(v: Exclude<View, { kind: "main" }>) {
   }
 }
 
+/** Размер окна не больше 90 % рабочей области экрана (на маленьком экране окно не вылезает за край). */
+async function fitToScreen(size: Size): Promise<Size> {
+  try {
+    const { currentMonitor } = await import("@tauri-apps/api/window");
+    const m = await currentMonitor();
+    if (!m) return size;
+    const area = m.workArea?.size ?? m.size;
+    const maxW = Math.floor(area.width / m.scaleFactor * 0.9), maxH = Math.floor(area.height / m.scaleFactor * 0.9);
+    const width = Math.min(size.width, maxW), height = Math.min(size.height, maxH);
+    return { width, height, minWidth: Math.min(size.minWidth, width), minHeight: Math.min(size.minHeight, height) };
+  } catch {
+    return size;
+  }
+}
+
 export async function openWindow(v: Exclude<View, { kind: "main" }>) {
   const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const label = labelOf(v);
@@ -34,7 +49,7 @@ export async function openWindow(v: Exclude<View, { kind: "main" }>) {
   const params = new URLSearchParams({ view: v.kind, ...Object.fromEntries(Object.entries(v).filter(([k]) => k !== "kind")) });
   const title = v.kind === "settings" ? "sLINO — настройки" : v.kind === "user" ? `sLINO — ${v.login}` : v.kind === "thread" ? "sLINO — тред" : `sLINO — ${v.login}`;
   const w = new WebviewWindow(label, {
-    url: "index.html?" + params.toString(), title, ...SIZES[v.kind],
+    url: "index.html?" + params.toString(), title, ...(await fitToScreen(SIZES[v.kind])), center: true,
     decorations: false, shadow: true, resizable: true, transparent: v.kind === "chat", focus: true,
   });
   w.once("tauri://error", (e) => console.warn("[sLINO] окно не открылось:", e));

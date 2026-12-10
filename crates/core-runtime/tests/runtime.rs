@@ -173,3 +173,46 @@ async fn duplicate_server_is_rejected() {
 
 #[allow(dead_code)]
 fn _kernel_is_object_safe(_: Arc<dyn Kernel>) {}
+
+mod slow_owner {
+    core_api::module! { static MANIFEST = { name: "slow_owner", depends_on: [], emits: [], listens: [], serves: [], calls: [], reads: [], writes: ["test.slow"], streams: [] } }
+}
+mod eager_reader {
+    core_api::module! { static MANIFEST = { name: "eager_reader", depends_on: [], emits: [], listens: [], serves: [], calls: [], reads: ["test.slow"], writes: [], streams: [] } }
+}
+struct SlowOwner;
+impl Module for SlowOwner {
+    fn manifest(&self) -> &'static core_api::Manifest {
+        &slow_owner::MANIFEST
+    }
+    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await; // как загрузка профилей с диска
+            ctx.write("test.slow", 7u32);
+            while ctx.recv().await.is_some() {}
+            Ok(())
+        })
+    }
+}
+struct EagerReader(tokio::sync::oneshot::Sender<Option<u32>>);
+impl Module for EagerReader {
+    fn manifest(&self) -> &'static core_api::Manifest {
+        &eager_reader::MANIFEST
+    }
+    fn run(self: Box<Self>, mut ctx: Ctx) -> BoxFuture<anyhow::Result<()>> {
+        Box::pin(async move {
+            let _ = self.0.send(ctx.read::<u32>("test.slow").map(|v| *v));
+            while ctx.recv().await.is_some() {}
+            Ok(())
+        })
+    }
+}
+
+/// Читатель без depends_on запускается одновременно с владельцем, но видит уже записанное состояние.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reader_waits_for_owned_state_at_start() {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let _rt = Builder::new(std::env::temp_dir()).module(EagerReader(tx)).module(SlowOwner).start().unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(3), rx).await.unwrap().unwrap();
+    assert_eq!(got, Some(7));
+}

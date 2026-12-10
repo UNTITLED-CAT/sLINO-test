@@ -27,8 +27,9 @@ struct Core(#[allow(dead_code)] Arc<core_runtime::Runtime>);
 
 fn main() {
     tauri::Builder::default()
-        // размер и место окон между запусками (в т.ч. отдельных окон настроек, карточки, чатов)
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Размер и место между запусками помнит только главное окно. Отдельные окна (настройки, карточка,
+        // тред, чат) открываются своим размером по центру экрана: восстановленный размер у них раздувался.
+        .plugin(tauri_plugin_window_state::Builder::default().with_filter(|label| label == "main").build())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data = slino_cli::default_data_dir();

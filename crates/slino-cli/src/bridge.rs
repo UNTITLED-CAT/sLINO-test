@@ -11,7 +11,7 @@ use core_api::{BoxFuture, Ctx, Envelope, Module, StreamSubscriber};
 use mod_chat_pipeline::model::{ChatItem, ChatMessage, MessageKind};
 use mod_chat_pipeline::ChatHistory;
 use mod_twitch_irc::conn::{ConnKind, ConnState};
-use mod_twitch_irc::{ConnectionChanged, SendMessage};
+use mod_twitch_irc::ConnectionChanged;
 use mod_user::{Account, AddLoginString, ImportLeafyrino, RemoveAccount, LOGIN_URL};
 use mod_user::{CreateProfile, DeleteProfile, Edit, EditProfile, HighlightRule, ListProfiles, Profile, ProfileSwitched, UseProfile};
 use mod_user::{SetSetting, Settings};
@@ -30,7 +30,7 @@ core_api::module! {
         calls: [
             "settings.set", "accounts.add_login_string", "accounts.import_leafyrino", "accounts.remove",
             "profiles.list", "profiles.create", "profiles.use", "profiles.delete", "profiles.edit",
-            "irc.send", "chat.history"
+            "irc.send", "chat.history", "input.submit"
         ],
         reads: ["settings", "profiles.active", "accounts.list"],
         writes: [],
@@ -506,8 +506,15 @@ impl St {
                 let Some(ch) = profile.active_channel.clone() else {
                     return self.warn(ctx, "нет активного канала. /join <канал>");
                 };
-                match ctx.call(SendMessage { channel: ch, text, reply_to: None }).await {
-                    Ok(Ok(())) => {}
+                // свои команды профиля и плейсхолдеры раскрывает модуль input
+                match ctx.call(mod_input::Submit { channel: ch, text, reply_to: None }).await {
+                    Ok(Ok(mod_input::Submitted::Sent)) => {}
+                    Ok(Ok(mod_input::Submitted::Done { note })) => self.note(ctx, &note),
+                    Ok(Ok(mod_input::Submitted::Local { text })) => {
+                        for l in text.lines() {
+                            self.note(ctx, l);
+                        }
+                    }
                     Ok(Err(e)) => {
                         if profile.chat_account().is_none() {
                             self.warn(ctx, "вы не вошли: отправка недоступна. /login — войти");

@@ -1,0 +1,21 @@
+[package]
+name = "mod-input"
+version.workspace = true
+edition.workspace = true
+description = "Модуль input: ввод (свои и встроенные команды, плейсхолдеры), загрузчик файлов, предпросмотр ссылок"
+
+[dependencies]
+core-api.workspace = true
+mod-user.workspace = true
+mod-twitch-irc.workspace = true
+mod-twitch-api.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+reqwest = { workspace = true, features = ["multipart"] }
+chrono.workspace = true
+ts-rs.workspace = true
+
+[dev-dependencies]
+core-runtime.workspace = true

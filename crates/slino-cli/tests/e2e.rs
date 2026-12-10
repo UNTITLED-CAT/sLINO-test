@@ -146,6 +146,7 @@ async fn cli_end_to_end() {
             Arc::new(Ffz { api: "http://127.0.0.1:9".into() }),
         ]),
         api: mod_twitch_api::TwitchApiModule::with(HELIX),
+        input: mod_input::InputModule { allow_local: true },
     };
     let rt = slino_cli::build_with(&dir, deps, Some(bridge)).unwrap();
 

@@ -2219,6 +2219,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 
 [[package]]
+name = "mime_guess"
+version = "2.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
+dependencies = [
+ "mime",
+ "unicase",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2279,6 +2289,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "mod-input"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "core-api",
+ "core-runtime",
+ "mod-twitch-api",
+ "mod-twitch-irc",
+ "mod-user",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tokio",
+ "ts-rs",
+]
+
+[[package]]
 name = "mod-twitch-api"
 version = "1.0.0"
 dependencies = [
@@ -2315,11 +2343,13 @@ name = "mod-ui-bridge"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "core-api",
  "core-runtime",
  "futures-util",
  "mod-chat-pipeline",
  "mod-emotes",
+ "mod-input",
  "mod-twitch-api",
  "mod-twitch-irc",
  "mod-user",
@@ -3132,6 +3162,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -3140,6 +3171,7 @@ dependencies = [
  "hyper-util",
  "js-sys",
  "log",
+ "mime_guess",
  "percent-encoding",
  "pin-project-lite",
  "quinn",
@@ -3622,6 +3654,7 @@ dependencies = [
  "futures-util",
  "mod-chat-pipeline",
  "mod-emotes",
+ "mod-input",
  "mod-twitch-api",
  "mod-twitch-irc",
  "mod-user",
@@ -3641,6 +3674,7 @@ dependencies = [
  "futures-util",
  "mod-chat-pipeline",
  "mod-emotes",
+ "mod-input",
  "mod-twitch-api",
  "mod-twitch-irc",
  "mod-ui-bridge",
@@ -4561,6 +4595,12 @@ dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
 
 [[package]]
 name = "unicode-ident"

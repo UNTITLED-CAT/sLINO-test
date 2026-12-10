@@ -109,6 +109,24 @@ pub struct Profile {
     pub channel_meta: BTreeMap<String, ChannelMeta>,
     /// Правила уведомлений □/▷ по условиям.
     pub watch_rules: Vec<WatchRule>,
+    /// Свои команды: `/hi` → «привет, {1}!».
+    pub commands: Vec<CustomCommand>,
+}
+
+/// Своя команда: ввод, начинающийся с `trigger`, заменяется текстом с плейсхолдерами ({1}, {1+}, {channel}…).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(export)]
+#[serde(default)]
+pub struct CustomCommand {
+    pub trigger: String,
+    pub text: String,
+    pub enabled: bool,
+}
+
+impl Default for CustomCommand {
+    fn default() -> Self {
+        Self { trigger: "/команда".into(), text: String::new(), enabled: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default, ts_rs::TS)]
@@ -147,6 +165,7 @@ pub enum ProfilePart {
     Ignores,
     UserColors,
     Pins,
+    Commands,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
@@ -209,6 +228,18 @@ pub fn migrate(from: &Profile, to: &mut Profile, parts: &[ProfilePart], mode: Mi
             }
             ProfilePart::UserColors => merge_map(&mut to.user_colors, &from.user_colors, mode),
             ProfilePart::Pins => merge_map(&mut to.pins, &from.pins, mode),
+            ProfilePart::Commands => {
+                // при слиянии своя команда с тем же триггером остаётся
+                if mode == MigrateMode::Merge {
+                    for c in &from.commands {
+                        if !to.commands.iter().any(|x| x.trigger == c.trigger) {
+                            to.commands.push(c.clone());
+                        }
+                    }
+                } else {
+                    to.commands = from.commands.clone();
+                }
+            }
         }
     }
 }
@@ -344,7 +375,7 @@ pub fn apply(p: &mut Profile, e: Edit) -> Result<(), String> {
 
 /// Ключи профиля, которые можно менять целиком через `profiles.set` (они же описаны в схеме).
 /// Имя, аккаунт и каналы меняются своими запросами: там есть побочные действия (JOIN/PART).
-pub const SETTABLE_KEYS: [&str; 5] = ["highlights", "ignored_users", "ignored_phrases", "user_colors", "watch_rules"];
+pub const SETTABLE_KEYS: [&str; 6] = ["highlights", "ignored_users", "ignored_phrases", "user_colors", "watch_rules", "commands"];
 
 impl Profile {
     /// Заменить одно поле значением из JSON (как прислал интерфейс по схеме) с проверкой.
@@ -365,6 +396,17 @@ impl Profile {
             }
             if r.signal != "activity" && r.signal != "ping" {
                 return Err(format!("правило «{}»: сигнал должен быть activity или ping", r.name));
+            }
+        }
+        for c in next.commands.iter_mut() {
+            c.trigger = c.trigger.trim().to_string();
+        }
+        for (i, c) in next.commands.iter().enumerate() {
+            if c.trigger.is_empty() || c.trigger.contains(char::is_whitespace) {
+                return Err(format!("у команды №{} триггер пустой или с пробелом", i + 1));
+            }
+            if next.commands[..i].iter().any(|x| x.trigger.eq_ignore_ascii_case(&c.trigger)) {
+                return Err(format!("команда {} записана дважды", c.trigger));
             }
         }
         for h in &next.highlights {

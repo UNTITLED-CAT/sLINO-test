@@ -128,6 +128,7 @@ async fn ui_bridge_on_real_core() {
         .module(TwitchIrcModule { url, recent: None })
         .module(EmotesModule::with(vec![Arc::new(SevenTv { api: dead.clone() }), Arc::new(Bttv { api: dead.clone() }), Arc::new(Ffz { api: dead })]))
         .module(mod_twitch_api::TwitchApiModule::with(helix))
+        .module(mod_input::InputModule { allow_local: true })
         .module(mod_chat_pipeline::ChatPipelineModule)
         .module(ui)
         .start()

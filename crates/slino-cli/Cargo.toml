@@ -18,6 +18,7 @@ mod-user.workspace = true
 mod-twitch-irc.workspace = true
 mod-emotes.workspace = true
 mod-twitch-api.workspace = true
+mod-input.workspace = true
 mod-chat-pipeline.workspace = true
 tokio.workspace = true
 serde.workspace = true
